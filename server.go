@@ -436,9 +436,6 @@ func statusForPositionError(err error) int {
 	if errors.Is(err, errStoredLocationNotAllowed) {
 		return http.StatusForbidden
 	}
-	if errors.Is(err, errNoStoredLocation) {
-		return http.StatusBadRequest
-	}
 	return http.StatusBadRequest
 }
 

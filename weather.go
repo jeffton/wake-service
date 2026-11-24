@@ -57,66 +57,8 @@ func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrR
 	}
 
 	forecasts := make(map[int64]*Forecast)
-	weatherTimes := make(map[int64]bool)
-
-	if oceanData != nil {
-		response.OceanForecastPosition = oceanData.Position
-
-		if oceanData.APIError != nil {
-			appendResponseError(&response, fmt.Sprintf("ocean API error: %v", oceanData.APIError))
-		} else {
-			for _, entry := range oceanData.Timeseries {
-				forecast := ensureForecast(forecasts, entry.Time)
-				forecast.SeaTemperature = entry.SeaTemperature
-				forecast.WaveHeight = entry.WaveHeight
-				forecast.WaveDirection = entry.WaveDirection
-			}
-		}
-	}
-
-	if weatherData != nil {
-		if len(weatherData.Geometry.Coordinates) >= 2 {
-			response.ForecastPosition = &Coordinates{weatherData.Geometry.Coordinates[1], weatherData.Geometry.Coordinates[0]}
-		}
-
-		if weatherData.Properties.Meta.Error != nil {
-			appendResponseError(&response, fmt.Sprintf("weather API error: %v", weatherData.Properties.Meta.Error))
-		} else {
-			for _, entry := range weatherData.Properties.Timeseries {
-				parsedTime, err := time.Parse(time.RFC3339, entry.Time)
-				if err != nil {
-					log.Printf("Skipping weather forecast due to invalid time format: %v", err)
-					continue
-				}
-				ts := parsedTime.Unix()
-				weatherTimes[ts] = true
-				forecast := ensureForecast(forecasts, ts)
-				forecast.Temperature = floatPtr(entry.Data.Instant.Details.AirTemperature)
-				forecast.WindSpeed = floatPtr(entry.Data.Instant.Details.WindSpeed)
-				forecast.WindDirection = floatPtr(entry.Data.Instant.Details.WindFromDirection)
-				forecast.CloudCover = buildCloudCover(entry)
-				forecast.UvIndex = floatPtr(entry.Data.Instant.Details.UltravioletIndexClearSky)
-				forecast.Precipitation1Hour = entry.Data.Next1Hours.Details.ProbabilityOfPrecipitation
-				forecast.PrecipitationAmount1Hour = entry.Data.Next1Hours.Details.PrecipitationAmount
-
-				condition := mapSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode, entry)
-				if condition != "" {
-					forecast.Condition = &condition
-				}
-
-				if entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation != nil {
-					forecast.Precipitation12Hours = entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation
-				} else {
-					fallback := 0.0
-					if symbolImpliesPrecipitation(entry.Data.Next12Hours.Summary.SymbolCode) {
-						fallback = 100.0
-					}
-					forecast.Precipitation12Hours = &fallback
-				}
-			}
-		}
-	}
-
+	addOceanForecast(&response, forecasts, oceanData)
+	weatherTimes := addWeatherForecast(&response, forecasts, weatherData)
 	applyNowcast(forecasts, weatherTimes, nowcastData, requestTime)
 
 	if len(weatherTimes) == 0 {
@@ -126,25 +68,92 @@ func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrR
 		return response
 	}
 
-	forecastSlice := make([]Forecast, 0, len(forecasts))
-	for _, f := range forecasts {
-		if !weatherTimes[f.TimeUnix] {
+	response.Forecast = sortedWeatherForecasts(forecasts, weatherTimes)
+	return response
+}
+
+func addOceanForecast(response *ApiResponseJSON, forecasts map[int64]*Forecast, data *OceanForecastData) {
+	if data == nil {
+		return
+	}
+
+	response.OceanForecastPosition = data.Position
+	if data.APIError != nil {
+		appendResponseError(response, fmt.Sprintf("ocean API error: %v", data.APIError))
+		return
+	}
+
+	for _, entry := range data.Timeseries {
+		forecast := ensureForecast(forecasts, entry.Time)
+		forecast.SeaTemperature = entry.SeaTemperature
+		forecast.WaveHeight = entry.WaveHeight
+		forecast.WaveDirection = entry.WaveDirection
+	}
+}
+
+func addWeatherForecast(response *ApiResponseJSON, forecasts map[int64]*Forecast, data *WeatherYrResponse) map[int64]bool {
+	if data == nil {
+		return nil
+	}
+
+	if len(data.Geometry.Coordinates) >= 2 {
+		response.ForecastPosition = &Coordinates{data.Geometry.Coordinates[1], data.Geometry.Coordinates[0]}
+	}
+
+	if data.Properties.Meta.Error != nil {
+		appendResponseError(response, fmt.Sprintf("weather API error: %v", data.Properties.Meta.Error))
+		return nil
+	}
+
+	weatherTimes := make(map[int64]bool)
+	for _, entry := range data.Properties.Timeseries {
+		parsedTime, err := time.Parse(time.RFC3339, entry.Time)
+		if err != nil {
+			log.Printf("Skipping weather forecast due to invalid time format: %v", err)
 			continue
 		}
-		forecastSlice = append(forecastSlice, *f)
+
+		ts := parsedTime.Unix()
+		weatherTimes[ts] = true
+		addWeatherDetails(ensureForecast(forecasts, ts), entry)
+	}
+	return weatherTimes
+}
+
+func addWeatherDetails(forecast *Forecast, entry WeatherTimeseriesEntry) {
+	details := entry.Data.Instant.Details
+	forecast.Temperature = floatPtr(details.AirTemperature)
+	forecast.WindSpeed = floatPtr(details.WindSpeed)
+	forecast.WindDirection = floatPtr(details.WindFromDirection)
+	forecast.CloudCover = buildCloudCover(entry)
+	forecast.UvIndex = floatPtr(details.UltravioletIndexClearSky)
+	forecast.Precipitation1Hour = entry.Data.Next1Hours.Details.ProbabilityOfPrecipitation
+	forecast.PrecipitationAmount1Hour = entry.Data.Next1Hours.Details.PrecipitationAmount
+
+	if condition := mapSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode, entry); condition != "" {
+		forecast.Condition = &condition
+	}
+
+	forecast.Precipitation12Hours = entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation
+	if forecast.Precipitation12Hours == nil {
+		probability := 0.0
+		if symbolImpliesPrecipitation(entry.Data.Next12Hours.Summary.SymbolCode) {
+			probability = 100.0
+		}
+		forecast.Precipitation12Hours = &probability
+	}
+}
+
+func sortedWeatherForecasts(forecasts map[int64]*Forecast, weatherTimes map[int64]bool) []Forecast {
+	forecastSlice := make([]Forecast, 0, len(weatherTimes))
+	for ts := range weatherTimes {
+		forecastSlice = append(forecastSlice, *forecasts[ts])
 	}
 
 	sort.Slice(forecastSlice, func(i, j int) bool {
 		return forecastSlice[i].TimeUnix < forecastSlice[j].TimeUnix
 	})
-
-	response.Forecast = forecastSlice
-
-	if response.Error == nil && len(response.Forecast) == 0 {
-		response.Error = "No timeseries data available from any source"
-	}
-
-	return response
+	return forecastSlice
 }
 
 func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, data *NowcastYrResponse, now time.Time) {
@@ -350,44 +359,6 @@ func interpretClouds(total float64, low, medium *float64) string {
 
 func clampCloudCover(value float64) float64 {
 	return math.Max(0, math.Min(100, value))
-}
-
-func forecastToArray(f Forecast) []any {
-	entry := make([]any, ForecastEntrySize)
-	entry[ForecastIdxTime] = f.TimeUnix
-
-	if f.SeaTemperature != nil {
-		entry[ForecastIdxSeaTemperature] = *f.SeaTemperature
-	}
-	if f.WaveHeight != nil {
-		entry[ForecastIdxWaveHeight] = *f.WaveHeight
-	}
-	if f.WaveDirection != nil {
-		entry[ForecastIdxWaveDirection] = *f.WaveDirection
-	}
-	if f.Temperature != nil {
-		entry[ForecastIdxTemperature] = *f.Temperature
-	}
-	if f.WindSpeed != nil {
-		entry[ForecastIdxWindSpeed] = *f.WindSpeed
-	}
-	if f.WindDirection != nil {
-		entry[ForecastIdxWindDirection] = *f.WindDirection
-	}
-	if f.Condition != nil {
-		entry[ForecastIdxCondition] = *f.Condition
-	}
-	if f.UvIndex != nil {
-		entry[ForecastIdxUvIndex] = *f.UvIndex
-	}
-	if f.Precipitation12Hours != nil {
-		entry[ForecastIdxPrecipitation] = *f.Precipitation12Hours
-	}
-	if f.CloudCover != nil {
-		entry[ForecastIdxCloudCover] = cloudCoverToArray(f.CloudCover)
-	}
-
-	return entry
 }
 
 func forecastToCompactArray(f Forecast) []any {

@@ -37,7 +37,7 @@ JSON body:
 }
 ```
 
-`precision` is optional and stored as supplied by the client. The local `location.json` file has the form `{"locations": [{"lat": 59.1234, "lon": 10.1234, "precision": "reduced", "ts": 1779020000}]}`. Expired entries are removed when a new position arrives; if updates stop, the last position remains available to the API. Existing single-position files are migrated on the next POST.
+`precision` is optional and stored as supplied by the client. The local `location.json` file has the form `{"locations": [{"lat": 59.1234, "lon": 10.1234, "precision": "reduced", "ts": 1779020000}]}`. Expired entries are removed when a new position arrives; if updates stop, the last position remains available to the API.
 
 ### `GET /weather`
 

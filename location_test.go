@@ -12,16 +12,12 @@ import (
 	"time"
 )
 
-func TestLocationHistoryMigrationAndPruning(t *testing.T) {
+func TestLocationHistoryPruning(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "location.json")
 	old := StoredLocation{Lat: 55.1, Lon: 12.1, Precision: "old", Ts: time.Now().Add(-25 * time.Hour).Unix()}
-	legacy, _ := json.Marshal(old)
-	if err := os.WriteFile(path, legacy, 0o644); err != nil {
+	body, _ := json.Marshal(LocationHistory{Locations: []StoredLocation{old}})
+	if err := os.WriteFile(path, body, 0o644); err != nil {
 		t.Fatal(err)
-	}
-	_, stored, exists, err := loadLocation(path)
-	if err != nil || !exists || stored != old {
-		t.Fatalf("legacy location: %+v, exists=%v, err=%v", stored, exists, err)
 	}
 
 	first, err := writeLocation(path, Position{Lat: 55.2, Lon: 12.2}, "reduced")
@@ -42,22 +38,6 @@ func TestLocationHistoryMigrationAndPruning(t *testing.T) {
 	_, latest, exists, err := loadLocation(path)
 	if err != nil || !exists || latest != second {
 		t.Fatalf("latest location: %+v, exists=%v, err=%v", latest, exists, err)
-	}
-}
-
-func TestLocationHistoryRetainsRecentLegacyEntry(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "location.json")
-	legacy := StoredLocation{Lat: 55.1, Lon: 12.1, Ts: time.Now().Add(-time.Hour).Unix()}
-	body, _ := json.Marshal(legacy)
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writeLocation(path, Position{Lat: 55.2, Lon: 12.2}, "reduced"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := loadLocationHistory(path)
-	if err != nil || len(history.Locations) != 2 || history.Locations[0] != legacy {
-		t.Fatalf("migration: %+v, err=%v", history, err)
 	}
 }
 

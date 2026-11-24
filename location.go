@@ -34,18 +34,6 @@ func loadLocationHistory(path string) (LocationHistory, error) {
 		return LocationHistory{}, fmt.Errorf("read location file: %w", err)
 	}
 
-	// Migrate the original single-location file on the next POST.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return LocationHistory{}, fmt.Errorf("decode location file: %w", err)
-	}
-	if _, legacy := fields["lat"]; legacy {
-		var location StoredLocation
-		if err := json.Unmarshal(data, &location); err != nil {
-			return LocationHistory{}, fmt.Errorf("decode location file: %w", err)
-		}
-		return LocationHistory{Locations: []StoredLocation{location}}, nil
-	}
 	var history LocationHistory
 	if err := json.Unmarshal(data, &history); err != nil {
 		return LocationHistory{}, fmt.Errorf("decode location file: %w", err)
