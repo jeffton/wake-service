@@ -11,7 +11,13 @@ import (
 
 const (
 	compactForecastLimit = 12
+	compactDayHours      = 24
 )
+
+type compactForecastOptions struct {
+	cloudLayers bool
+	hours       int
+}
 
 const (
 	ForecastIdxTime = iota
@@ -222,7 +228,7 @@ func mapNowcastSymbolToCondition(symbolCode string) string {
 	return mapSymbolToCondition(symbolCode, entry)
 }
 
-func buildCompactResponse(response ApiResponseJSON, cloudLayers bool) ApiResponseCompact {
+func buildCompactResponse(response ApiResponseJSON, options compactForecastOptions, now time.Time) ApiResponseCompact {
 	compact := ApiResponseCompact{
 		RequestPosition:       response.RequestPosition,
 		ForecastPosition:      response.ForecastPosition,
@@ -231,18 +237,22 @@ func buildCompactResponse(response ApiResponseJSON, cloudLayers bool) ApiRespons
 		Error:                 response.Error,
 	}
 
-	if len(response.Forecast) == 0 {
-		return compact
+	forecasts := response.Forecast
+	if options.hours == 0 {
+		forecasts = forecasts[:min(len(forecasts), compactForecastLimit)]
+	} else {
+		start := now.Truncate(time.Hour).Unix()
+		end := start + int64(options.hours)*3600
+		startIdx := sort.Search(len(forecasts), func(i int) bool { return forecasts[i].TimeUnix >= start })
+		endIdx := sort.Search(len(forecasts), func(i int) bool { return forecasts[i].TimeUnix >= end })
+		forecasts = forecasts[startIdx:endIdx]
 	}
 
-	forecastCount := len(response.Forecast)
-	if forecastCount > compactForecastLimit {
-		forecastCount = compactForecastLimit
-	}
-
-	compact.Forecast = make([][]any, forecastCount)
-	for i := 0; i < forecastCount; i++ {
-		compact.Forecast[i] = forecastToCompactArray(response.Forecast[i], cloudLayers)
+	compact.Forecast = make([][]any, 0, len(forecasts))
+	for _, forecast := range forecasts {
+		if options.hours == 0 || forecast.TimeUnix%3600 == 0 {
+			compact.Forecast = append(compact.Forecast, forecastToCompactArray(forecast, options.cloudLayers))
+		}
 	}
 
 	return compact

@@ -21,14 +21,14 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	start := time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)
+	start := time.Now().Truncate(time.Hour).Add(-time.Hour)
 	fields := []string{
 		`,"cloud_area_fraction_high":37.6,"cloud_area_fraction_medium":64.5,"cloud_area_fraction_low":0.4`,
 		`,"cloud_area_fraction_medium":100,"cloud_area_fraction_low":0`,
 		`,"cloud_area_fraction_high":0,"cloud_area_fraction_medium":0,"cloud_area_fraction_low":0`,
 		"",
 	}
-	entries := make([]string, 14)
+	entries := make([]string, 27)
 	for i := range entries {
 		hour := start.Add(time.Duration(i) * time.Hour)
 		entries[i] = fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"air_temperature":9,"cloud_area_fraction":80%s}}}}`,
@@ -94,8 +94,54 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		t.Error("/weather returned different compact rows")
 	}
 
+	wide := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
+	wideWithLayers := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24,"cloudLayers":1}`)
+	if len(wide) != 24 || len(wideWithLayers) != 24 {
+		t.Fatalf("24-hour window: got %d rows without cloud layers and %d with them", len(wide), len(wideWithLayers))
+	}
+	legacyByTime := make(map[string][]json.RawMessage)
+	for _, row := range wide {
+		if len(row) != 10 {
+			t.Fatalf("24-hour row without layers = %s; want 10 fields", row)
+		}
+		legacyByTime[string(row[0])] = row
+	}
+	var firstUnix int64
+	if err := json.Unmarshal(wideWithLayers[0][0], &firstUnix); err != nil {
+		t.Fatal(err)
+	}
+	firstEntry := int((firstUnix - start.Unix()) / 3600)
+	for i, row := range wideWithLayers {
+		if len(row) != 11 {
+			t.Fatalf("24-hour row with layers = %s; want 11 fields", row)
+		}
+		if base, ok := legacyByTime[string(row[0])]; ok && !reflect.DeepEqual(row[:10], base) {
+			t.Errorf("24-hour row %d: opt-in %s does not extend row %s", i, row, base)
+		}
+		if got := string(row[10]); got != packed[(firstEntry+i)%len(packed)] {
+			t.Errorf("24-hour row %d packed layers = %s", i, got)
+		}
+		if got, want := string(row[0]), fmt.Sprint(firstUnix+int64(i)*3600); got != want {
+			t.Errorf("24-hour row %d timestamp = %s; want %s", i, got, want)
+		}
+	}
+
+	for _, layers := range []string{"0", "1"} {
+		body := `{"format":"compact","cloudLayers":` + layers
+		standard := request(http.MethodPost, "/sync", body+"}")
+		for _, value := range []string{"0", "null"} {
+			explicit := request(http.MethodPost, "/sync", body+`,"hours":`+value+"}")
+			if explicit.Code != http.StatusOK || explicit.Body.String() != standard.Body.String() {
+				t.Errorf("cloudLayers %s hours %s changed the standard wire response", layers, value)
+			}
+		}
+	}
+	if got := compact(http.MethodGet, "/weather?format=compact&hours=24", ""); !reflect.DeepEqual(got, legacy) {
+		t.Error("/weather returned different compact rows with hours=24")
+	}
+
 	standardJSON := request(http.MethodPost, "/sync", `{}`)
-	optInJSON := request(http.MethodPost, "/sync", `{"format":"json","cloudLayers":1}`)
+	optInJSON := request(http.MethodPost, "/sync", `{"format":"json","cloudLayers":1,"hours":24}`)
 	if standardJSON.Code != http.StatusOK || optInJSON.Code != http.StatusOK || standardJSON.Body.String() != optInJSON.Body.String() {
 		t.Fatalf("cloudLayers changed JSON output: %d / %d", standardJSON.Code, optInJSON.Code)
 	}
@@ -112,5 +158,38 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("cloudLayers %s: got HTTP %d; want 400", invalid, response.Code)
 		}
+	}
+	for _, invalid := range []string{"12", "25", "-1", "24.5", "true", `"24"`} {
+		response := request(http.MethodPost, "/sync", `{"format":"compact","hours":`+invalid+`}`)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("hours %s: got HTTP %d; want 400", invalid, response.Code)
+		}
+	}
+}
+
+func TestCompactDayWindowSkipsMissingAndNonHourlyTimestamps(t *testing.T) {
+	now := time.Date(2026, 12, 7, 6, 1, 0, 0, time.UTC)
+	start := now.Truncate(time.Hour)
+	fixtureOffsets := []time.Duration{-time.Hour, 0, 30 * time.Minute, time.Hour, 12 * time.Hour, 23 * time.Hour, 24 * time.Hour, 29 * time.Hour}
+	response := ApiResponseJSON{RequestTime: now.Add(-2 * time.Minute).Unix()}
+	for _, offset := range fixtureOffsets {
+		response.Forecast = append(response.Forecast, Forecast{TimeUnix: start.Add(offset).Unix()})
+	}
+
+	rows := buildCompactResponse(response, compactForecastOptions{hours: 24, cloudLayers: true}, now).Forecast
+	wantOffsets := []time.Duration{0, time.Hour, 12 * time.Hour, 23 * time.Hour}
+	var gotTimes []int64
+	var wantTimes []int64
+	for _, row := range rows {
+		gotTimes = append(gotTimes, row[0].(int64))
+		if len(row) != 11 || row[10] != nil {
+			t.Errorf("row = %v; want 11 fields with null layers", row)
+		}
+	}
+	for _, offset := range wantOffsets {
+		wantTimes = append(wantTimes, start.Add(offset).Unix())
+	}
+	if !reflect.DeepEqual(gotTimes, wantTimes) {
+		t.Errorf("24-hour forecast times = %v; want %v", gotTimes, wantTimes)
 	}
 }

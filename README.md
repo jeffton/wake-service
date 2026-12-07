@@ -141,8 +141,9 @@ Fields:
 - `awake` (optional): `1` when the user is awake, `0` when the user is asleep. The wakeup cron command runs the first time `awake=1` is received after the configured wakeup hour on a date.
 - `format` (optional): `json` (default) or `compact`.
 - `cloudLayers` (int, optional): `1` appends cloud layers to compact rows only; omit it or send `0` for the standard 10-field rows.
+- `hours` (int, optional): `24` selects the current hour through 23 hours ahead in a compact response. Only available hourly rows are returned, with their original timestamps; gaps are not filled. Omit it or send `0` to keep the standard 12-row limit. Other values are rejected; `null` is treated as omitted.
 
-With `{"format":"compact","cloudLayers":1}`, forecast rows keep their first 10 fields and the same forecast times (up to 12 rows). Index `10` (zero-based) is `high * 65536 + medium * 256 + low`, using rounded cloud-cover percentages (`0`–`100`). In a packed value, `255` marks a missing individual layer. If all layers are missing, index `10` is `null`. JSON responses and `/weather` are unchanged.
+With `{"format":"compact","hours":24,"cloudLayers":1}`, the extra field at index `10` (zero-based) is `high * 65536 + medium * 256 + low`, using rounded cloud-cover percentages (`0`–`100`). In a packed value, `255` marks a missing individual layer. If all layers are missing, index `10` is `null`. The first 10 fields are the same with or without cloud layers. Neither option changes JSON responses or `/weather`.
 
 `/weather` and `/sync` return an error when they need the stored location and none has been saved.
 
