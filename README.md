@@ -140,6 +140,9 @@ Fields:
 - `lastWorkout` (int, optional): timestamp-like marker for the most recent workout. The value is treated as an opaque number and only compared to the last stored value. `0` or omitted is treated as "no workout" and is ignored.
 - `awake` (optional): `1` when the user is awake, `0` when the user is asleep. The wakeup cron command runs the first time `awake=1` is received after the configured wakeup hour on a date.
 - `format` (optional): `json` (default) or `compact`.
+- `cloudLayers` (int, optional): `1` appends cloud layers to compact rows only; omit it or send `0` for the standard 10-field rows.
+
+With `{"format":"compact","cloudLayers":1}`, forecast rows keep their first 10 fields and the same forecast times (up to 12 rows). Index `10` (zero-based) is `high * 65536 + medium * 256 + low`, using rounded cloud-cover percentages (`0`–`100`). In a packed value, `255` marks a missing individual layer. If all layers are missing, index `10` is `null`. JSON responses and `/weather` are unchanged.
 
 `/weather` and `/sync` return an error when they need the stored location and none has been saved.
 

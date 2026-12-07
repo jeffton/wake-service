@@ -24,7 +24,7 @@ const (
 	ForecastIdxCondition
 	ForecastIdxUvIndex
 	ForecastIdxPrecipitation
-	ForecastIdxCloudCover
+	ForecastIdxCloudLayers
 	ForecastEntrySize
 )
 
@@ -222,7 +222,7 @@ func mapNowcastSymbolToCondition(symbolCode string) string {
 	return mapSymbolToCondition(symbolCode, entry)
 }
 
-func buildCompactResponse(response ApiResponseJSON) ApiResponseCompact {
+func buildCompactResponse(response ApiResponseJSON, cloudLayers bool) ApiResponseCompact {
 	compact := ApiResponseCompact{
 		RequestPosition:       response.RequestPosition,
 		ForecastPosition:      response.ForecastPosition,
@@ -242,7 +242,7 @@ func buildCompactResponse(response ApiResponseJSON) ApiResponseCompact {
 
 	compact.Forecast = make([][]any, forecastCount)
 	for i := 0; i < forecastCount; i++ {
-		compact.Forecast[i] = forecastToCompactArray(response.Forecast[i])
+		compact.Forecast[i] = forecastToCompactArray(response.Forecast[i], cloudLayers)
 	}
 
 	return compact
@@ -361,8 +361,12 @@ func clampCloudCover(value float64) float64 {
 	return math.Max(0, math.Min(100, value))
 }
 
-func forecastToCompactArray(f Forecast) []any {
-	entry := make([]any, ForecastEntrySize-1)
+func forecastToCompactArray(f Forecast, cloudLayers bool) []any {
+	size := ForecastIdxCloudLayers
+	if cloudLayers {
+		size = ForecastEntrySize
+	}
+	entry := make([]any, size)
 	entry[ForecastIdxTime] = f.TimeUnix
 
 	if f.SeaTemperature != nil {
@@ -392,8 +396,25 @@ func forecastToCompactArray(f Forecast) []any {
 	if f.Precipitation12Hours != nil {
 		entry[ForecastIdxPrecipitation] = *f.Precipitation12Hours
 	}
+	if cloudLayers {
+		entry[ForecastIdxCloudLayers] = packCloudLayers(f.CloudCover)
+	}
 
 	return entry
+}
+
+func packCloudLayers(cover *CloudCover) any {
+	if cover == nil || (cover.High == nil && cover.Medium == nil && cover.Low == nil) {
+		return nil
+	}
+	return cloudLayerByte(cover.High)<<16 | cloudLayerByte(cover.Medium)<<8 | cloudLayerByte(cover.Low)
+}
+
+func cloudLayerByte(value *float64) int {
+	if value == nil {
+		return 255
+	}
+	return int(math.Round(clampCloudCover(*value)))
 }
 
 func cloudCoverToArray(cloudCover *CloudCover) []float64 {

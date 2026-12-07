@@ -99,8 +99,8 @@ func TestHourlyPrecipitationDoesNotChangeCompactForecast(t *testing.T) {
 	withHourlyPrecipitation.Precipitation1Hour = &probability
 	withHourlyPrecipitation.PrecipitationAmount1Hour = &amount
 
-	got := forecastToCompactArray(withHourlyPrecipitation)
-	want := forecastToCompactArray(base)
+	got := forecastToCompactArray(withHourlyPrecipitation, false)
+	want := forecastToCompactArray(base, false)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("compact forecast changed:\n got: %#v\nwant: %#v", got, want)
 	}
