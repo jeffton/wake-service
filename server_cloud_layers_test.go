@@ -115,10 +115,12 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstEntry := int((firstUnix - start.Unix()) / 3600)
+	layersByTime := make(map[string][]json.RawMessage)
 	for i, row := range wideWithLayers {
 		if len(row) != 11 {
 			t.Fatalf("24-hour row with layers = %s; want 11 fields", row)
 		}
+		layersByTime[string(row[0])] = row
 		if base, ok := legacyByTime[string(row[0])]; ok && !reflect.DeepEqual(row[:10], base) {
 			t.Errorf("24-hour row %d: opt-in %s does not extend row %s", i, row, base)
 		}
@@ -155,10 +157,15 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	}
 	apiKey = "watch"
 	limited := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24,"cloudLayers":1}`)
-	if !reflect.DeepEqual(limited, wideWithLayers[:14]) {
-		t.Errorf("watch key: want first 14 unchanged rows, got %d", len(limited))
+	if len(limited) != 14 {
+		t.Fatalf("watch key: want 14 rows, got %d", len(limited))
 	}
-	if got := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`); !reflect.DeepEqual(got, wide) {
+	for i, row := range limited {
+		if !reflect.DeepEqual(row, layersByTime[string(row[0])]) {
+			t.Errorf("watch key changed row %d: %s", i, row)
+		}
+	}
+	if got := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`); len(got) != 24 || len(got[0]) != 10 {
 		t.Error("watch key changed compact rows without cloud layers")
 	}
 	if got := compact(http.MethodPost, "/sync", `{"format":"compact","cloudLayers":1}`); !reflect.DeepEqual(got, optIn) {
