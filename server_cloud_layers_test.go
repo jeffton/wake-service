@@ -15,7 +15,10 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	server := NewServer(Options{
 		UserAgent: "Wake test",
 		DataDir:   t.TempDir(),
-		ApiKeys:   []ApiKey{{Key: "test", Type: apiKeyTypeFull}},
+		ApiKeys: []ApiKey{
+			{Key: "test", Type: apiKeyTypeFull},
+			{Key: "watch", Type: apiKeyTypeFull, MaxCloudSyncHours: 14},
+		},
 	})
 	if _, err := writeLocation(server.options.LocationPath(), Position{Lat: 59, Lon: 10}, ""); err != nil {
 		t.Fatal(err)
@@ -43,9 +46,10 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		return testHTTPResponse(http.StatusOK, `{"properties":{"timeseries":[]}}`), nil
 	})}
 
+	apiKey := "test"
 	request := func(method, url, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, url, strings.NewReader(body))
-		req.Header.Set("X-Api-Key", "test")
+		req.Header.Set(apiKeyHeader, apiKey)
 		response := httptest.NewRecorder()
 		if method == http.MethodPost {
 			server.handleSync(response, req)
@@ -149,6 +153,21 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	if err := json.Unmarshal(optInJSON.Body.Bytes(), &payload); err != nil || len(payload.Forecast) != len(entries) {
 		t.Fatalf("JSON forecast: entries = %d, error = %v", len(payload.Forecast), err)
 	}
+	apiKey = "watch"
+	limited := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24,"cloudLayers":1}`)
+	if !reflect.DeepEqual(limited, wideWithLayers[:14]) {
+		t.Errorf("watch key: want first 14 unchanged rows, got %d", len(limited))
+	}
+	if got := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`); !reflect.DeepEqual(got, wide) {
+		t.Error("watch key changed compact rows without cloud layers")
+	}
+	if got := compact(http.MethodPost, "/sync", `{"format":"compact","cloudLayers":1}`); !reflect.DeepEqual(got, optIn) {
+		t.Error("watch key changed the standard cloud window")
+	}
+	if got := request(http.MethodPost, "/sync", `{"format":"json","hours":24,"cloudLayers":1}`); got.Body.String() != standardJSON.Body.String() {
+		t.Error("watch key changed JSON output")
+	}
+	apiKey = "test"
 	if locationHits != 1 {
 		t.Errorf("Locationforecast fetched %d times; want 1 across formats", locationHits)
 	}
@@ -167,29 +186,34 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	}
 }
 
-func TestCompactDayWindowSkipsMissingAndNonHourlyTimestamps(t *testing.T) {
-	now := time.Date(2026, 12, 7, 6, 1, 0, 0, time.UTC)
+func TestCompactHourlyWindowsSkipGapsAcrossClockChange(t *testing.T) {
+	stockholm, err := time.LoadLocation("Europe/Stockholm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 25, 0, 1, 0, 0, time.UTC).In(stockholm)
 	start := now.Truncate(time.Hour)
-	fixtureOffsets := []time.Duration{-time.Hour, 0, 30 * time.Minute, time.Hour, 12 * time.Hour, 23 * time.Hour, 24 * time.Hour, 29 * time.Hour}
 	response := ApiResponseJSON{RequestTime: now.Add(-2 * time.Minute).Unix()}
-	for _, offset := range fixtureOffsets {
-		response.Forecast = append(response.Forecast, Forecast{TimeUnix: start.Add(offset).Unix()})
+	for _, minutes := range []int{-60, 0, 30, 60, 12 * 60, 13 * 60, 14 * 60, 23 * 60, 24 * 60, 29 * 60} {
+		response.Forecast = append(response.Forecast, Forecast{TimeUnix: start.Add(time.Duration(minutes) * time.Minute).Unix()})
 	}
 
-	rows := buildCompactResponse(response, compactForecastOptions{hours: 24, cloudLayers: true}, now).Forecast
-	wantOffsets := []time.Duration{0, time.Hour, 12 * time.Hour, 23 * time.Hour}
-	var gotTimes []int64
-	var wantTimes []int64
-	for _, row := range rows {
-		gotTimes = append(gotTimes, row[0].(int64))
-		if len(row) != 11 || row[10] != nil {
-			t.Errorf("row = %v; want 11 fields with null layers", row)
+	for _, tc := range []struct {
+		hours int
+		want  []int
+	}{
+		{14, []int{0, 1, 12, 13}},
+		{24, []int{0, 1, 12, 13, 14, 23}},
+	} {
+		rows := buildCompactResponse(response, compactForecastOptions{hours: tc.hours, cloudLayers: true}, now).Forecast
+		if len(rows) != len(tc.want) {
+			t.Fatalf("%d-hour forecast has %d rows; want %d", tc.hours, len(rows), len(tc.want))
 		}
-	}
-	for _, offset := range wantOffsets {
-		wantTimes = append(wantTimes, start.Add(offset).Unix())
-	}
-	if !reflect.DeepEqual(gotTimes, wantTimes) {
-		t.Errorf("24-hour forecast times = %v; want %v", gotTimes, wantTimes)
+		for i, hours := range tc.want {
+			want := start.Add(time.Duration(hours) * time.Hour).Unix()
+			if row := rows[i]; len(row) != 11 || row[0] != want || row[10] != nil {
+				t.Errorf("%d-hour forecast: row %d = %v; want time %d and null layers", tc.hours, i, row, want)
+			}
+		}
 	}
 }

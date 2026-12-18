@@ -181,6 +181,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		appendResponseError(&response, fmt.Sprintf("cron error: %v", err))
 	}
 
+	if limit := key.ApiKey.MaxCloudSyncHours; limit > 0 && request.Format == formatCompact && request.Compact.cloudLayers {
+		request.Compact.hours = min(request.Compact.hours, limit)
+	}
 	s.writeWeatherResponse(w, request.Format, response, request.Compact)
 }
 

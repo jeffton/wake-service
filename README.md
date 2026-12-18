@@ -197,6 +197,7 @@ Notes:
 
 - `userAgent` is required and must be a descriptive identifier for the MET API.
 - `apiKeys` is required and every key must have type `weather` or `full`.
+- A `full` key can set `maxCloudSyncHours` to shorten only `POST /sync` requests with `format: "compact"`, `hours: 24`, and `cloudLayers: 1`. An omitted or zero value keeps the requested window. For example, `14` covers Undertow’s rolling 12-hour graph through the next change of hour while reducing background memory use. A shorter window also reduces offline coverage. Missing hours remain gaps.
 - `dataDir` stores Wake's mutable data files: `location.json`, `calendar.json`, and `sync-state.json`. It defaults to the directory containing the options file.
 - `cron.workout.command` and `cron.workout.prompt` are required.
 - `cron.wakeup.command` and `cron.wakeup.prompt` are required.
