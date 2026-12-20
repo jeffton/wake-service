@@ -15,8 +15,9 @@ const (
 )
 
 type compactForecastOptions struct {
-	cloudLayers bool
-	hours       int
+	cloudLayers         bool
+	hourlyPrecipitation bool
+	hours               int
 }
 
 const (
@@ -32,6 +33,7 @@ const (
 	ForecastIdxPrecipitation
 	ForecastIdxCloudLayers
 	ForecastEntrySize
+	ForecastIdxHourlyPrecipitation = ForecastEntrySize
 )
 
 func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrResponse, nowcastData *NowcastYrResponse, requestPos Position, errors []string) ApiResponseJSON {
@@ -138,6 +140,7 @@ func addWeatherDetails(forecast *Forecast, entry WeatherTimeseriesEntry) {
 
 	if condition := mapSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode, entry); condition != "" {
 		forecast.Condition = &condition
+		forecast.HeavyRain = condition == "rain" && strings.Contains(strings.ToLower(entry.Data.Next1Hours.Summary.SymbolCode), "heavy")
 	}
 
 	forecast.Precipitation12Hours = entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation
@@ -209,6 +212,7 @@ func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, da
 		condition := mapNowcastSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode)
 		if condition != "" {
 			forecast.Condition = &condition
+			forecast.HeavyRain = condition == "rain" && strings.Contains(strings.ToLower(entry.Data.Next1Hours.Summary.SymbolCode), "heavy")
 		}
 	}
 }
@@ -251,7 +255,21 @@ func buildCompactResponse(response ApiResponseJSON, options compactForecastOptio
 	compact.Forecast = make([][]any, 0, len(forecasts))
 	for _, forecast := range forecasts {
 		if options.hours == 0 || forecast.TimeUnix%3600 == 0 {
-			compact.Forecast = append(compact.Forecast, forecastToCompactArray(forecast, options.cloudLayers))
+			row := forecastToCompactArray(forecast, options.cloudLayers || options.hourlyPrecipitation)
+			if options.hourlyPrecipitation {
+				if !options.cloudLayers {
+					row[ForecastIdxCloudLayers] = nil
+				}
+				if forecast.HeavyRain {
+					row[ForecastIdxCondition] = "heavy rain"
+				}
+				var probability any
+				if forecast.Precipitation1Hour != nil {
+					probability = *forecast.Precipitation1Hour
+				}
+				row = append(row, probability)
+			}
+			compact.Forecast = append(compact.Forecast, row)
 		}
 	}
 

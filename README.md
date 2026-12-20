@@ -141,9 +141,12 @@ Fields:
 - `awake` (optional): `1` when the user is awake, `0` when the user is asleep. The wakeup cron command runs the first time `awake=1` is received after the configured wakeup hour on a date.
 - `format` (optional): `json` (default) or `compact`.
 - `cloudLayers` (int, optional): `1` appends cloud layers to compact rows only; omit it or send `0` for the standard 10-field rows.
-- `hours` (int, optional): `24` selects the current hour through 23 hours ahead in a compact response. Only available hourly rows are returned, with their original timestamps; gaps are not filled. Omit it or send `0` to keep the standard 12-row limit. Other values are rejected; `null` is treated as omitted.
+- `hours` (int, optional): `16` or `24` selects that many hours starting with the current hour in a compact response. Only available hourly rows are returned, with their original timestamps; gaps are not filled. Omit it or send `0` to keep the standard 12-row limit. Other values are rejected; `null` is treated as omitted.
+- `hourlyPrecipitation` (int, optional): `1` enables hourly precipitation data in compact rows; omit it or send `0` for the existing format.
 
-With `{"format":"compact","hours":24,"cloudLayers":1}`, the extra field at index `10` (zero-based) is `high * 65536 + medium * 256 + low`, using rounded cloud-cover percentages (`0`–`100`). In a packed value, `255` marks a missing individual layer. If all layers are missing, index `10` is `null`. The first 10 fields are the same with or without cloud layers. Neither option changes JSON responses or `/weather`.
+With `{"format":"compact","hours":24,"cloudLayers":1}`, the extra field at index `10` (zero-based) is `high * 65536 + medium * 256 + low`, using rounded cloud-cover percentages (`0`–`100`). In a packed value, `255` marks a missing individual layer. If all layers are missing, index `10` is `null`. The first 10 fields are the same with or without cloud layers. These options do not change JSON responses or `/weather`.
+
+With `hourlyPrecipitation: 1`, index `11` contains MET Locationforecast's next-hour precipitation probability as a percent, including fractional values. `null` means unavailable, distinct from `0`. Index `10` is `null` when `cloudLayers` is not requested. Condition at index `7` can additionally be `heavy rain`, including when the current condition comes from Nowcast; thunder retains priority. Without this opt-in, heavy rain remains `rain` for compatibility.
 
 `/weather` and `/sync` return an error when they need the stored location and none has been saved.
 
@@ -197,7 +200,7 @@ Notes:
 
 - `userAgent` is required and must be a descriptive identifier for the MET API.
 - `apiKeys` is required and every key must have type `weather` or `full`.
-- A `full` key can set `maxCloudSyncHours` to shorten only `POST /sync` requests with `format: "compact"`, `hours: 24`, and `cloudLayers: 1`. An omitted or zero value keeps the requested window. For example, `14` covers Undertow’s rolling 12-hour graph through the next change of hour while reducing background memory use. A shorter window also reduces offline coverage. Missing hours remain gaps.
+- A `full` key can set `maxCloudSyncHours` to shorten only `POST /sync` requests with `format: "compact"`, `hours: 16` or `hours: 24`, and `cloudLayers: 1`. An omitted or zero value keeps the requested window. For example, `14` covers Undertow’s rolling 12-hour graph through the next change of hour while reducing background memory use. A shorter window also reduces offline coverage. Missing hours remain gaps.
 - `dataDir` stores Wake's mutable data files: `location.json`, `calendar.json`, and `sync-state.json`. It defaults to the directory containing the options file.
 - `cron.workout.command` and `cron.workout.prompt` are required.
 - `cron.wakeup.command` and `cron.wakeup.prompt` are required.

@@ -20,6 +20,7 @@ type Forecast struct {
 	WindDirection            *float64    `json:"windDirection,omitempty"`
 	CloudCover               *CloudCover `json:"cloudCover,omitempty"`
 	Condition                *string     `json:"condition,omitempty"`
+	HeavyRain                bool        `json:"-"`
 	UvIndex                  *float64    `json:"uvIndex,omitempty"`
 	Precipitation1Hour       *float64    `json:"precipitation1hour,omitempty"`
 	PrecipitationAmount1Hour *float64    `json:"precipitationAmount1hour,omitempty"`

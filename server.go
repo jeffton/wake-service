@@ -361,11 +361,12 @@ type SyncPostRequest struct {
 
 func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 	var payload struct {
-		LastWorkout int64  `json:"lastWorkout"`
-		Awake       *int   `json:"awake"`
-		Format      string `json:"format"`
-		CloudLayers int    `json:"cloudLayers"`
-		Hours       int    `json:"hours"`
+		LastWorkout         int64  `json:"lastWorkout"`
+		Awake               *int   `json:"awake"`
+		Format              string `json:"format"`
+		CloudLayers         int    `json:"cloudLayers"`
+		HourlyPrecipitation int    `json:"hourlyPrecipitation"`
+		Hours               int    `json:"hours"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		return SyncPostRequest{}, fmt.Errorf("invalid sync json: %w", err)
@@ -394,15 +395,21 @@ func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 		return SyncPostRequest{}, errors.New("invalid cloudLayers value (use 1 or 0)")
 	}
 
-	if payload.Hours != 0 && payload.Hours != compactDayHours {
-		return SyncPostRequest{}, errors.New("invalid hours value (use 24 or 0)")
+	if payload.HourlyPrecipitation != 0 && payload.HourlyPrecipitation != 1 {
+		return SyncPostRequest{}, errors.New("invalid hourlyPrecipitation value (use 1 or 0)")
+	}
+
+	if payload.Hours != 0 && payload.Hours != 16 && payload.Hours != compactDayHours {
+		return SyncPostRequest{}, errors.New("invalid hours value (use 16, 24 or 0)")
 	}
 
 	return SyncPostRequest{
 		LastWorkout: payload.LastWorkout,
 		Awake:       awake,
 		Format:      format,
-		Compact:     compactForecastOptions{cloudLayers: payload.CloudLayers == 1, hours: payload.Hours},
+		Compact: compactForecastOptions{
+			cloudLayers: payload.CloudLayers == 1, hourlyPrecipitation: payload.HourlyPrecipitation == 1, hours: payload.Hours,
+		},
 	}, nil
 }
 
