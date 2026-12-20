@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,15 @@ import (
 
 func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	now := time.Now().Truncate(time.Hour).Add(-time.Hour)
-	server := NewServer(Options{UserAgent: "test", DataDir: t.TempDir(), ApiKeys: []ApiKey{{Key: "watch", Type: apiKeyTypeFull, MaxCloudSyncHours: 16}}})
+	server := NewServer(Options{
+		UserAgent: "test",
+		DataDir:   t.TempDir(),
+		ApiKeys:   []ApiKey{{Key: "watch", Type: apiKeyTypeFull, MaxCloudSyncHours: 16}},
+		Cron: CronOptions{
+			Workout: CronJobOptions{Command: "true"},
+			Wakeup:  WakeupCronOptions{Command: "true"},
+		},
+	})
 	if _, err := writeLocation(server.options.LocationPath(), Position{Lat: 59, Lon: 10}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +29,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	symbols := []string{"heavyrain", "rain", "lightrain", "heavyrainandthunder", "snow", "clearsky_day"}
 	details := []string{`"probability_of_precipitation":0`, `"probability_of_precipitation":37.5`, ``, `"probability_of_precipitation":100`}
 	for i := 0; i < 27; i++ {
-		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), symbols[i%len(symbols)], details[i%len(details)]))
+		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), symbols[i%len(symbols)], details[i%len(details)]))
 	}
 	server.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "locationforecast") {
@@ -28,75 +37,50 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 		}
 		return testHTTPResponse(200, `{"properties":{"timeseries":[]}}`), nil
 	})}
-	request := func(body string) (int, [][]any) {
-		req := httptest.NewRequest("POST", "/sync", strings.NewReader(body))
+	request := func(body string) [][]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/sync", strings.NewReader(body))
 		req.Header.Set(apiKeyHeader, "watch")
 		w := httptest.NewRecorder()
 		server.handleSync(w, req)
-		if w.Code != 200 {
-			return w.Code, nil
+		var payload struct {
+			Forecast [][]any
+			Error    any
 		}
-		var v struct{ Forecast [][]any }
-		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
-			t.Fatal(err)
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); w.Code != http.StatusOK || err != nil || payload.Error != nil {
+			t.Fatalf("sync: HTTP %d %s (decode: %v)", w.Code, w.Body.String(), err)
 		}
-		return w.Code, v.Forecast
+		return payload.Forecast
 	}
-	_, legacy := request(`{"format":"compact","hours":16,"cloudLayers":1}`)
-	_, rows := request(`{"format":"compact","hours":16,"cloudLayers":1,"hourlyPrecipitation":1}`)
-	if len(rows) != 16 || len(legacy) != 16 {
-		t.Fatalf("rows %d legacy %d", len(rows), len(legacy))
+	// The installed Undertow e051f63 request still sends both removed fields.
+	installed := request(`{"format":"compact","cloudLayers":1,"hourlyPrecipitation":1,"hours":16,"awake":1,"lastWorkout":1797759936}`)
+	rows := request(`{"format":"compact","hours":16,"awake":1,"lastWorkout":1797759936}`)
+	if len(rows) != 16 || len(installed) != 16 {
+		t.Fatalf("wanted 16 rows, got %d from current request and %d from installed watch", len(rows), len(installed))
 	}
-	legacyByTime := make(map[any][]any)
-	for _, row := range legacy {
-		legacyByTime[row[0]] = row
+	installedByTime := make(map[any][]any)
+	for _, row := range installed {
+		installedByTime[row[0]] = row
 	}
+	conditions := []string{"heavy rain", "rain", "light rain", "thunder", "snow", "clear"}
 	for i, row := range rows {
 		index := int((int64(row[0].(float64)) - now.Unix()) / 3600)
-		old := legacyByTime[row[0]]
-		if len(row) != 12 {
-			t.Fatalf("row size %d", len(row))
-		}
-		if old != nil {
-			if len(old) != 11 {
-				t.Fatalf("legacy row size %d", len(old))
-			}
-			for j := 0; j < 11; j++ {
-				if j == 7 && index%6 == 0 {
-					if row[j] != "heavy rain" || old[j] != "rain" {
-						t.Fatalf("heavy row %v vs %v", row, old)
-					}
-					continue
-				}
-				if row[j] != old[j] {
-					t.Fatalf("row %d field %d changed", i, j)
-				}
-			}
+		if len(row) != 12 || row[7] != conditions[index%len(symbols)] || row[10] != float64(30<<16|20<<8|10) {
+			t.Fatalf("row %d layout or values: %v", i, row)
 		}
 		want := []any{float64(0), 37.5, nil, float64(100)}[index%4]
 		if row[11] != want {
 			t.Errorf("row %d probability %v want %v", i, row[11], want)
 		}
 	}
-	_, withoutCloud := request(`{"format":"compact","hours":16,"hourlyPrecipitation":1}`)
-	index := int((int64(withoutCloud[0][0].(float64)) - now.Unix()) / 3600)
-	want := []any{float64(0), 37.5, nil, float64(100)}[index%4]
-	if withoutCloud[0][10] != nil || withoutCloud[0][11] != want {
-		t.Fatalf("without cloud: %v", withoutCloud[0])
-	}
-	_, wide := request(`{"format":"compact","hours":24,"cloudLayers":1,"hourlyPrecipitation":1}`)
-	if len(wide) != 16 {
-		t.Fatalf("watch cap: %d", len(wide))
-	}
-	for _, bad := range []string{"2", "-1", "true", "1.5"} {
-		status, _ := request(`{"hourlyPrecipitation":` + bad + `}`)
-		if status != 400 {
-			t.Errorf("invalid %s: %d", bad, status)
+	for i, row := range rows {
+		if fromInstalled, ok := installedByTime[row[0]]; ok && !reflect.DeepEqual(row, fromInstalled) {
+			t.Errorf("row %d: installed watch received %v, want %v", i, fromInstalled, row)
 		}
 	}
 }
 
-func TestHeavyRainNowcastOptIn(t *testing.T) {
+func TestCompactHeavyRainNowcast(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ symbol, want string }{{"heavyrainshowers_day", "heavy rain"}, {"rain", "rain"}, {"heavyrainandthunder", "thunder"}, {"heavysnow", "snow"}} {
 		f := &Forecast{TimeUnix: now.Unix()}
@@ -107,7 +91,7 @@ func TestHeavyRainNowcastOptIn(t *testing.T) {
 		e.Data.Next1Hours.Summary.SymbolCode = tc.symbol
 		n.Properties.Timeseries = append(n.Properties.Timeseries, e)
 		applyNowcast(forecasts, map[int64]bool{now.Unix(): true}, n, now)
-		rows := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}}, compactForecastOptions{hourlyPrecipitation: true}, now).Forecast
+		rows := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}}, 0, now).Forecast
 		if got := rows[0][7]; got != tc.want {
 			t.Errorf("%s got %v want %s", tc.symbol, got, tc.want)
 		}

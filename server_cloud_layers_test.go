@@ -70,121 +70,76 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		return payload.Forecast
 	}
 
-	optIn := compact(http.MethodPost, "/sync", `{"format":"compact","cloudLayers":1}`)
-	legacy := compact(http.MethodPost, "/sync", `{"format":"compact"}`)
-	if len(optIn) != 12 || len(legacy) != 12 {
-		t.Fatalf("forecast window: opt-in = %d, standard = %d; want 12 each", len(optIn), len(legacy))
+	standard := compact(http.MethodPost, "/sync", `{"format":"compact"}`)
+	if len(standard) != 12 {
+		t.Fatalf("default window: got %d rows, want 12", len(standard))
 	}
 	packed := []string{"2507008", "16737280", "0", "null"}
-	for i, row := range optIn {
-		if len(row) != 11 || len(legacy[i]) != 10 || !reflect.DeepEqual(row[:10], legacy[i]) {
-			t.Fatalf("row %d: opt-in %s does not extend standard row %s", i, row, legacy[i])
-		}
-		if got := string(row[10]); got != packed[i%len(packed)] {
-			t.Errorf("row %d packed layers = %s; want %s", i, got, packed[i%len(packed)])
-		}
-		wantTime := start.Add(time.Duration(i) * time.Hour).Unix()
-		if string(row[0]) != fmt.Sprint(wantTime) {
-			t.Errorf("row %d time = %s; want %d", i, row[0], wantTime)
-		}
-	}
-
-	for _, disabled := range []string{"0", "null"} {
-		if got := compact(http.MethodPost, "/sync?cloudLayers=1", `{"format":"compact","cloudLayers":`+disabled+`}`); !reflect.DeepEqual(got, legacy) {
-			t.Errorf("cloudLayers %s changed the standard rows", disabled)
-		}
-	}
-	if got := compact(http.MethodGet, "/weather?format=compact&cloudLayers=1", ""); !reflect.DeepEqual(got, legacy) {
-		t.Error("/weather returned different compact rows")
-	}
-
-	wide := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
-	wideWithLayers := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24,"cloudLayers":1}`)
-	if len(wide) != 24 || len(wideWithLayers) != 24 {
-		t.Fatalf("24-hour window: got %d rows without cloud layers and %d with them", len(wide), len(wideWithLayers))
-	}
-	legacyByTime := make(map[string][]json.RawMessage)
-	for _, row := range wide {
-		if len(row) != 10 {
-			t.Fatalf("24-hour row without layers = %s; want 10 fields", row)
-		}
-		legacyByTime[string(row[0])] = row
-	}
-	var firstUnix int64
-	if err := json.Unmarshal(wideWithLayers[0][0], &firstUnix); err != nil {
-		t.Fatal(err)
-	}
-	firstEntry := int((firstUnix - start.Unix()) / 3600)
-	layersByTime := make(map[string][]json.RawMessage)
-	for i, row := range wideWithLayers {
-		if len(row) != 11 {
-			t.Fatalf("24-hour row with layers = %s; want 11 fields", row)
-		}
-		layersByTime[string(row[0])] = row
-		if base, ok := legacyByTime[string(row[0])]; ok && !reflect.DeepEqual(row[:10], base) {
-			t.Errorf("24-hour row %d: opt-in %s does not extend row %s", i, row, base)
-		}
-		if got := string(row[10]); got != packed[(firstEntry+i)%len(packed)] {
-			t.Errorf("24-hour row %d packed layers = %s", i, got)
-		}
-		if got, want := string(row[0]), fmt.Sprint(firstUnix+int64(i)*3600); got != want {
-			t.Errorf("24-hour row %d timestamp = %s; want %s", i, got, want)
-		}
-	}
-
-	for _, layers := range []string{"0", "1"} {
-		body := `{"format":"compact","cloudLayers":` + layers
-		standard := request(http.MethodPost, "/sync", body+"}")
-		for _, value := range []string{"0", "null"} {
-			explicit := request(http.MethodPost, "/sync", body+`,"hours":`+value+"}")
-			if explicit.Code != http.StatusOK || explicit.Body.String() != standard.Body.String() {
-				t.Errorf("cloudLayers %s hours %s changed the standard wire response", layers, value)
+	checkRows := func(rows [][]json.RawMessage) {
+		t.Helper()
+		for i, row := range rows {
+			if len(row) != 12 || string(row[11]) != "null" {
+				t.Fatalf("row %d: want 12 fields and null hourly probability, got %s", i, row)
+			}
+			var rowTime int64
+			if err := json.Unmarshal(row[0], &rowTime); err != nil {
+				t.Fatal(err)
+			}
+			entry := int((rowTime - start.Unix()) / 3600)
+			if got, want := string(row[10]), packed[entry%len(packed)]; got != want {
+				t.Errorf("row %d cloud layers = %s; want %s", i, got, want)
 			}
 		}
 	}
-	if got := compact(http.MethodGet, "/weather?format=compact&hours=24", ""); !reflect.DeepEqual(got, legacy) {
-		t.Error("/weather returned different compact rows with hours=24")
+	checkRows(standard)
+	if got := compact(http.MethodGet, "/weather?format=compact&hours=24", ""); !reflect.DeepEqual(got, standard) {
+		t.Error("/weather did not use the same compact layout and default window")
+	}
+	for _, value := range []string{"0", "null"} {
+		if got := compact(http.MethodPost, "/sync", `{"format":"compact","hours":`+value+"}"); !reflect.DeepEqual(got, standard) {
+			t.Errorf("hours %s changed the default window", value)
+		}
+	}
+
+	wide := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
+	if len(wide) != 24 {
+		t.Fatalf("24-hour window: got %d rows, want 24", len(wide))
+	}
+	checkRows(wide)
+	wideByTime := make(map[string][]json.RawMessage)
+	for _, row := range wide {
+		wideByTime[string(row[0])] = row
 	}
 
 	standardJSON := request(http.MethodPost, "/sync", `{}`)
-	optInJSON := request(http.MethodPost, "/sync", `{"format":"json","cloudLayers":1,"hours":24}`)
-	if standardJSON.Code != http.StatusOK || optInJSON.Code != http.StatusOK || standardJSON.Body.String() != optInJSON.Body.String() {
-		t.Fatalf("cloudLayers changed JSON output: %d / %d", standardJSON.Code, optInJSON.Code)
+	if got := request(http.MethodGet, "/weather?format=json", ""); got.Code != http.StatusOK || got.Body.String() != standardJSON.Body.String() {
+		t.Fatalf("/weather JSON did not match /sync JSON: %d / %d", got.Code, standardJSON.Code)
 	}
 	var payload ApiResponseJSON
-	if err := json.Unmarshal(optInJSON.Body.Bytes(), &payload); err != nil || len(payload.Forecast) != len(entries) {
-		t.Fatalf("JSON forecast: entries = %d, error = %v", len(payload.Forecast), err)
+	if err := json.Unmarshal(standardJSON.Body.Bytes(), &payload); standardJSON.Code != http.StatusOK || err != nil || len(payload.Forecast) != len(entries) {
+		t.Fatalf("JSON forecast: HTTP %d, entries = %d, error = %v", standardJSON.Code, len(payload.Forecast), err)
 	}
+
 	apiKey = "watch"
-	limited := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24,"cloudLayers":1}`)
+	limited := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
 	if len(limited) != 14 {
 		t.Fatalf("watch key: want 14 rows, got %d", len(limited))
 	}
 	for i, row := range limited {
-		if !reflect.DeepEqual(row, layersByTime[string(row[0])]) {
+		if base, ok := wideByTime[string(row[0])]; ok && !reflect.DeepEqual(row, base) {
 			t.Errorf("watch key changed row %d: %s", i, row)
 		}
 	}
-	if got := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`); len(got) != 24 || len(got[0]) != 10 {
-		t.Error("watch key changed compact rows without cloud layers")
+	if got := compact(http.MethodPost, "/sync", `{"format":"compact"}`); !reflect.DeepEqual(got, standard) {
+		t.Error("watch key changed the default window")
 	}
-	if got := compact(http.MethodPost, "/sync", `{"format":"compact","cloudLayers":1}`); !reflect.DeepEqual(got, optIn) {
-		t.Error("watch key changed the standard cloud window")
-	}
-	if got := request(http.MethodPost, "/sync", `{"format":"json","hours":24,"cloudLayers":1}`); got.Body.String() != standardJSON.Body.String() {
+	if got := request(http.MethodPost, "/sync", `{"format":"json","hours":24}`); got.Code != http.StatusOK || got.Body.String() != standardJSON.Body.String() {
 		t.Error("watch key changed JSON output")
 	}
-	apiKey = "test"
 	if locationHits != 1 {
 		t.Errorf("Locationforecast fetched %d times; want 1 across formats", locationHits)
 	}
 
-	for _, invalid := range []string{"2", "-1", "1.5", "true", `"1"`} {
-		response := request(http.MethodPost, "/sync", `{"format":"compact","cloudLayers":`+invalid+`}`)
-		if response.Code != http.StatusBadRequest {
-			t.Errorf("cloudLayers %s: got HTTP %d; want 400", invalid, response.Code)
-		}
-	}
 	for _, invalid := range []string{"12", "25", "-1", "24.5", "true", `"24"`} {
 		response := request(http.MethodPost, "/sync", `{"format":"compact","hours":`+invalid+`}`)
 		if response.Code != http.StatusBadRequest {
@@ -212,13 +167,13 @@ func TestCompactHourlyWindowsSkipGapsAcrossClockChange(t *testing.T) {
 		{14, []int{0, 1, 12, 13}},
 		{24, []int{0, 1, 12, 13, 14, 23}},
 	} {
-		rows := buildCompactResponse(response, compactForecastOptions{hours: tc.hours, cloudLayers: true}, now).Forecast
+		rows := buildCompactResponse(response, tc.hours, now).Forecast
 		if len(rows) != len(tc.want) {
 			t.Fatalf("%d-hour forecast has %d rows; want %d", tc.hours, len(rows), len(tc.want))
 		}
 		for i, hours := range tc.want {
 			want := start.Add(time.Duration(hours) * time.Hour).Unix()
-			if row := rows[i]; len(row) != 11 || row[0] != want || row[10] != nil {
+			if row := rows[i]; len(row) != 12 || row[0] != want || row[10] != nil || row[11] != nil {
 				t.Errorf("%d-hour forecast: row %d = %v; want time %d and null layers", tc.hours, i, row, want)
 			}
 		}

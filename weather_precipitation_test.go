@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 )
 
@@ -14,7 +13,7 @@ func TestHourlyPrecipitationInJSONForecast(t *testing.T) {
 			"time":"2026-07-31T12:00:00Z",
 			"data":{
 				"instant":{"details":{}},
-				"next_1_hours":{"summary":{"symbol_code":"rain"},"details":{
+				"next_1_hours":{"summary":{"symbol_code":"heavyrain"},"details":{
 					"probability_of_precipitation":37,
 					"precipitation_amount":0.4
 				}}
@@ -47,6 +46,9 @@ func TestHourlyPrecipitationInJSONForecast(t *testing.T) {
 		t.Fatalf("unmarshal response JSON: %v", err)
 	}
 	forecastOutput := output["forecast"].([]any)[0].(map[string]any)
+	if forecastOutput["condition"] != "rain" {
+		t.Errorf("JSON condition = %v, want rain", forecastOutput["condition"])
+	}
 	if forecastOutput["precipitation1hour"] != 37.0 {
 		t.Errorf("JSON precipitation1hour = %v, want 37", forecastOutput["precipitation1hour"])
 	}
@@ -88,23 +90,5 @@ func TestUnavailableHourlyPrecipitationOmittedFromJSON(t *testing.T) {
 	}
 	if _, ok := output["precipitationAmount1hour"]; ok {
 		t.Error("precipitationAmount1hour should be omitted when unavailable")
-	}
-}
-
-func TestHourlyPrecipitationDoesNotChangeCompactForecast(t *testing.T) {
-	probability := 37.0
-	amount := 0.4
-	base := Forecast{TimeUnix: 1234}
-	withHourlyPrecipitation := base
-	withHourlyPrecipitation.Precipitation1Hour = &probability
-	withHourlyPrecipitation.PrecipitationAmount1Hour = &amount
-
-	got := forecastToCompactArray(withHourlyPrecipitation, false)
-	want := forecastToCompactArray(base, false)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("compact forecast changed:\n got: %#v\nwant: %#v", got, want)
-	}
-	if len(got) != ForecastEntrySize-1 {
-		t.Fatalf("compact forecast length = %d, want %d", len(got), ForecastEntrySize-1)
 	}
 }

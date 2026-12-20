@@ -14,12 +14,6 @@ const (
 	compactDayHours      = 24
 )
 
-type compactForecastOptions struct {
-	cloudLayers         bool
-	hourlyPrecipitation bool
-	hours               int
-}
-
 const (
 	ForecastIdxTime = iota
 	ForecastIdxSeaTemperature
@@ -32,8 +26,8 @@ const (
 	ForecastIdxUvIndex
 	ForecastIdxPrecipitation
 	ForecastIdxCloudLayers
+	ForecastIdxHourlyPrecipitation
 	ForecastEntrySize
-	ForecastIdxHourlyPrecipitation = ForecastEntrySize
 )
 
 func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrResponse, nowcastData *NowcastYrResponse, requestPos Position, errors []string) ApiResponseJSON {
@@ -232,7 +226,7 @@ func mapNowcastSymbolToCondition(symbolCode string) string {
 	return mapSymbolToCondition(symbolCode, entry)
 }
 
-func buildCompactResponse(response ApiResponseJSON, options compactForecastOptions, now time.Time) ApiResponseCompact {
+func buildCompactResponse(response ApiResponseJSON, hours int, now time.Time) ApiResponseCompact {
 	compact := ApiResponseCompact{
 		RequestPosition:       response.RequestPosition,
 		ForecastPosition:      response.ForecastPosition,
@@ -242,11 +236,11 @@ func buildCompactResponse(response ApiResponseJSON, options compactForecastOptio
 	}
 
 	forecasts := response.Forecast
-	if options.hours == 0 {
+	if hours == 0 {
 		forecasts = forecasts[:min(len(forecasts), compactForecastLimit)]
 	} else {
 		start := now.Truncate(time.Hour).Unix()
-		end := start + int64(options.hours)*3600
+		end := start + int64(hours)*3600
 		startIdx := sort.Search(len(forecasts), func(i int) bool { return forecasts[i].TimeUnix >= start })
 		endIdx := sort.Search(len(forecasts), func(i int) bool { return forecasts[i].TimeUnix >= end })
 		forecasts = forecasts[startIdx:endIdx]
@@ -254,22 +248,8 @@ func buildCompactResponse(response ApiResponseJSON, options compactForecastOptio
 
 	compact.Forecast = make([][]any, 0, len(forecasts))
 	for _, forecast := range forecasts {
-		if options.hours == 0 || forecast.TimeUnix%3600 == 0 {
-			row := forecastToCompactArray(forecast, options.cloudLayers || options.hourlyPrecipitation)
-			if options.hourlyPrecipitation {
-				if !options.cloudLayers {
-					row[ForecastIdxCloudLayers] = nil
-				}
-				if forecast.HeavyRain {
-					row[ForecastIdxCondition] = "heavy rain"
-				}
-				var probability any
-				if forecast.Precipitation1Hour != nil {
-					probability = *forecast.Precipitation1Hour
-				}
-				row = append(row, probability)
-			}
-			compact.Forecast = append(compact.Forecast, row)
+		if hours == 0 || forecast.TimeUnix%3600 == 0 {
+			compact.Forecast = append(compact.Forecast, forecastToCompactArray(forecast))
 		}
 	}
 
@@ -389,12 +369,8 @@ func clampCloudCover(value float64) float64 {
 	return math.Max(0, math.Min(100, value))
 }
 
-func forecastToCompactArray(f Forecast, cloudLayers bool) []any {
-	size := ForecastIdxCloudLayers
-	if cloudLayers {
-		size = ForecastEntrySize
-	}
-	entry := make([]any, size)
+func forecastToCompactArray(f Forecast) []any {
+	entry := make([]any, ForecastEntrySize)
 	entry[ForecastIdxTime] = f.TimeUnix
 
 	if f.SeaTemperature != nil {
@@ -415,7 +391,9 @@ func forecastToCompactArray(f Forecast, cloudLayers bool) []any {
 	if f.WindDirection != nil {
 		entry[ForecastIdxWindDirection] = *f.WindDirection
 	}
-	if f.Condition != nil {
+	if f.HeavyRain {
+		entry[ForecastIdxCondition] = "heavy rain"
+	} else if f.Condition != nil {
 		entry[ForecastIdxCondition] = *f.Condition
 	}
 	if f.UvIndex != nil {
@@ -424,8 +402,9 @@ func forecastToCompactArray(f Forecast, cloudLayers bool) []any {
 	if f.Precipitation12Hours != nil {
 		entry[ForecastIdxPrecipitation] = *f.Precipitation12Hours
 	}
-	if cloudLayers {
-		entry[ForecastIdxCloudLayers] = packCloudLayers(f.CloudCover)
+	entry[ForecastIdxCloudLayers] = packCloudLayers(f.CloudCover)
+	if f.Precipitation1Hour != nil {
+		entry[ForecastIdxHourlyPrecipitation] = *f.Precipitation1Hour
 	}
 
 	return entry

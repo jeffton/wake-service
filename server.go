@@ -144,7 +144,7 @@ func (s *Server) handleWeather(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := s.weatherResponse(pos)
-	s.writeWeatherResponse(w, format, response, compactForecastOptions{})
+	s.writeWeatherResponse(w, format, response, 0)
 }
 
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
@@ -181,10 +181,10 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		appendResponseError(&response, fmt.Sprintf("cron error: %v", err))
 	}
 
-	if limit := key.ApiKey.MaxCloudSyncHours; limit > 0 && request.Format == formatCompact && request.Compact.cloudLayers {
-		request.Compact.hours = min(request.Compact.hours, limit)
+	if limit := key.ApiKey.MaxCloudSyncHours; limit > 0 && request.Format == formatCompact {
+		request.Hours = min(request.Hours, limit)
 	}
-	s.writeWeatherResponse(w, request.Format, response, request.Compact)
+	s.writeWeatherResponse(w, request.Format, response, request.Hours)
 }
 
 func (s *Server) weatherResponse(pos Position) ApiResponseJSON {
@@ -203,7 +203,7 @@ func (s *Server) weatherResponse(pos Position) ApiResponseJSON {
 	return response
 }
 
-func (s *Server) writeWeatherResponse(w http.ResponseWriter, format string, response ApiResponseJSON, options compactForecastOptions) {
+func (s *Server) writeWeatherResponse(w http.ResponseWriter, format string, response ApiResponseJSON, hours int) {
 	if len(response.Forecast) == 0 {
 		log.Printf("Weather unavailable: lat=%.4f lon=%.4f error=%v", response.RequestPosition[0], response.RequestPosition[1], response.Error)
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprint(response.Error))
@@ -211,7 +211,7 @@ func (s *Server) writeWeatherResponse(w http.ResponseWriter, format string, resp
 	}
 
 	if format == formatCompact {
-		compact := buildCompactResponse(response, options, time.Now())
+		compact := buildCompactResponse(response, hours, time.Now())
 		if err := json.NewEncoder(w).Encode(compact); err != nil {
 			log.Printf("Failed to encode compact response: %v", err)
 		}
@@ -356,17 +356,15 @@ type SyncPostRequest struct {
 	LastWorkout int64
 	Awake       *bool
 	Format      string
-	Compact     compactForecastOptions
+	Hours       int
 }
 
 func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 	var payload struct {
-		LastWorkout         int64  `json:"lastWorkout"`
-		Awake               *int   `json:"awake"`
-		Format              string `json:"format"`
-		CloudLayers         int    `json:"cloudLayers"`
-		HourlyPrecipitation int    `json:"hourlyPrecipitation"`
-		Hours               int    `json:"hours"`
+		LastWorkout int64  `json:"lastWorkout"`
+		Awake       *int   `json:"awake"`
+		Format      string `json:"format"`
+		Hours       int    `json:"hours"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		return SyncPostRequest{}, fmt.Errorf("invalid sync json: %w", err)
@@ -391,14 +389,6 @@ func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 		}
 	}
 
-	if payload.CloudLayers != 0 && payload.CloudLayers != 1 {
-		return SyncPostRequest{}, errors.New("invalid cloudLayers value (use 1 or 0)")
-	}
-
-	if payload.HourlyPrecipitation != 0 && payload.HourlyPrecipitation != 1 {
-		return SyncPostRequest{}, errors.New("invalid hourlyPrecipitation value (use 1 or 0)")
-	}
-
 	if payload.Hours != 0 && payload.Hours != 16 && payload.Hours != compactDayHours {
 		return SyncPostRequest{}, errors.New("invalid hours value (use 16, 24 or 0)")
 	}
@@ -407,9 +397,7 @@ func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 		LastWorkout: payload.LastWorkout,
 		Awake:       awake,
 		Format:      format,
-		Compact: compactForecastOptions{
-			cloudLayers: payload.CloudLayers == 1, hourlyPrecipitation: payload.HourlyPrecipitation == 1, hours: payload.Hours,
-		},
+		Hours:       payload.Hours,
 	}, nil
 }
 
