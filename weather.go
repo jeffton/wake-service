@@ -27,6 +27,7 @@ const (
 	ForecastIdxPrecipitation
 	ForecastIdxCloudLayers
 	ForecastIdxHourlyPrecipitation
+	ForecastIdxHourlyPrecipitationAmount
 	ForecastEntrySize
 )
 
@@ -405,6 +406,9 @@ func forecastToCompactArray(f Forecast) []any {
 	entry[ForecastIdxCloudLayers] = packCloudLayers(f.CloudCover)
 	if f.Precipitation1Hour != nil {
 		entry[ForecastIdxHourlyPrecipitation] = *f.Precipitation1Hour
+	}
+	if f.PrecipitationAmount1Hour != nil {
+		entry[ForecastIdxHourlyPrecipitationAmount] = *f.PrecipitationAmount1Hour
 	}
 
 	return entry

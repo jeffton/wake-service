@@ -26,7 +26,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	}
 	var entries []string
 	symbols := []string{"heavyrain", "rain", "lightrain", "heavyrainandthunder", "snow", "clearsky_day"}
-	details := []string{`"probability_of_precipitation":0`, `"probability_of_precipitation":37.5`, ``, `"probability_of_precipitation":100`}
+	details := []string{`"probability_of_precipitation":0,"precipitation_amount":0`, `"probability_of_precipitation":37.5,"precipitation_amount":0.3`, ``, `"probability_of_precipitation":100,"precipitation_amount":2.8`}
 	for i := 0; i < 51; i++ {
 		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), symbols[i%len(symbols)], details[i%len(details)]))
 	}
@@ -58,12 +58,16 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	conditions := []string{"heavy rain", "rain", "light rain", "thunder", "snow", "clear"}
 	for i, row := range rows {
 		index := int((int64(row[0].(float64)) - now.Unix()) / 3600)
-		if len(row) != 12 || row[7] != conditions[index%len(symbols)] || row[10] != float64(30<<16|20<<8|10) {
+		if len(row) != 13 || row[7] != conditions[index%len(symbols)] || row[10] != float64(30<<16|20<<8|10) {
 			t.Fatalf("row %d layout or values: %v", i, row)
 		}
 		want := []any{float64(0), 37.5, nil, float64(100)}[index%4]
 		if row[11] != want {
 			t.Errorf("row %d probability %v want %v", i, row[11], want)
+		}
+		wantAmount := []any{float64(0), 0.3, nil, 2.8}[index%4]
+		if row[12] != wantAmount {
+			t.Errorf("row %d amount %v want %v", i, row[12], wantAmount)
 		}
 	}
 }
@@ -77,11 +81,16 @@ func TestCompactHeavyRainNowcast(t *testing.T) {
 		n.Properties.Meta.RadarCoverage = "ok"
 		e := NowcastTimeseriesEntry{Time: now.Format(time.RFC3339)}
 		e.Data.Next1Hours.Summary.SymbolCode = tc.symbol
+		amount := 2.4
+		e.Data.Next1Hours.Details.PrecipitationAmount = &amount
 		n.Properties.Timeseries = append(n.Properties.Timeseries, e)
 		applyNowcast(forecasts, map[int64]bool{now.Unix(): true}, n, now)
 		rows := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}}, 0, now).Forecast
 		if got := rows[0][7]; got != tc.want {
 			t.Errorf("%s got %v want %s", tc.symbol, got, tc.want)
+		}
+		if got := rows[0][12]; got != amount {
+			t.Errorf("%s amount got %v want %v", tc.symbol, got, amount)
 		}
 	}
 }

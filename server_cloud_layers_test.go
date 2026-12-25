@@ -77,8 +77,8 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	checkRows := func(rows [][]json.RawMessage) {
 		t.Helper()
 		for i, row := range rows {
-			if len(row) != 12 || string(row[11]) != "null" {
-				t.Fatalf("row %d: want 12 fields and null hourly probability, got %s", i, row)
+			if len(row) != 13 || string(row[11]) != "null" || string(row[12]) != "null" {
+				t.Fatalf("row %d: want 13 fields and null hourly precipitation, got %s", i, row)
 			}
 			var rowTime int64
 			if err := json.Unmarshal(row[0], &rowTime); err != nil {
@@ -173,7 +173,7 @@ func TestCompactHourlyWindowsSkipGapsAcrossClockChange(t *testing.T) {
 		}
 		for i, hours := range tc.want {
 			want := start.Add(time.Duration(hours) * time.Hour).Unix()
-			if row := rows[i]; len(row) != 12 || row[0] != want || row[10] != nil || row[11] != nil {
+			if row := rows[i]; len(row) != 13 || row[0] != want || row[10] != nil || row[11] != nil || row[12] != nil {
 				t.Errorf("%d-hour forecast: row %d = %v; want time %d and null layers", tc.hours, i, row, want)
 			}
 		}
