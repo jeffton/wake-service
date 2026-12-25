@@ -31,7 +31,7 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		`,"cloud_area_fraction_high":0,"cloud_area_fraction_medium":0,"cloud_area_fraction_low":0`,
 		"",
 	}
-	entries := make([]string, 27)
+	entries := make([]string, 51)
 	for i := range entries {
 		hour := start.Add(time.Duration(i) * time.Hour)
 		entries[i] = fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"air_temperature":9,"cloud_area_fraction":80%s}}}}`,
@@ -111,6 +111,17 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		wideByTime[string(row[0])] = row
 	}
 
+	twoDay := compact(http.MethodPost, "/sync", `{"format":"compact","hours":48}`)
+	if len(twoDay) != 48 {
+		t.Fatalf("48-hour window: got %d rows, want 48", len(twoDay))
+	}
+	checkRows(twoDay)
+	for i, row := range wide {
+		if !reflect.DeepEqual(twoDay[i], row) {
+			t.Errorf("48-hour row %d differed from 24-hour window: %s vs %s", i, twoDay[i], row)
+		}
+	}
+
 	standardJSON := request(http.MethodPost, "/sync", `{}`)
 	if got := request(http.MethodGet, "/weather?format=json", ""); got.Code != http.StatusOK || got.Body.String() != standardJSON.Body.String() {
 		t.Fatalf("/weather JSON did not match /sync JSON: %d / %d", got.Code, standardJSON.Code)
@@ -121,13 +132,15 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 	}
 
 	apiKey = "watch"
-	limited := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
-	if len(limited) != 14 {
-		t.Fatalf("watch key: want 14 rows, got %d", len(limited))
-	}
-	for i, row := range limited {
-		if base, ok := wideByTime[string(row[0])]; ok && !reflect.DeepEqual(row, base) {
-			t.Errorf("watch key changed row %d: %s", i, row)
+	for _, reqHours := range []int{24, 48} {
+		limited := compact(http.MethodPost, "/sync", fmt.Sprintf(`{"format":"compact","hours":%d}`, reqHours))
+		if len(limited) != 14 {
+			t.Fatalf("watch key (%dh): want 14 rows, got %d", reqHours, len(limited))
+		}
+		for i, row := range limited {
+			if base, ok := wideByTime[string(row[0])]; ok && !reflect.DeepEqual(row, base) {
+				t.Errorf("watch key (%dh) changed row %d: %s", reqHours, i, row)
+			}
 		}
 	}
 	if got := compact(http.MethodPost, "/sync", `{"format":"compact"}`); !reflect.DeepEqual(got, standard) {
@@ -140,7 +153,7 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		t.Errorf("Locationforecast fetched %d times; want 1 across formats", locationHits)
 	}
 
-	for _, invalid := range []string{"12", "25", "-1", "24.5", "true", `"24"`} {
+	for _, invalid := range []string{"12", "25", "49", "-1", "24.5", "true", `"24"`} {
 		response := request(http.MethodPost, "/sync", `{"format":"compact","hours":`+invalid+`}`)
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("hours %s: got HTTP %d; want 400", invalid, response.Code)
@@ -156,7 +169,7 @@ func TestCompactHourlyWindowsSkipGapsAcrossClockChange(t *testing.T) {
 	now := time.Date(2026, 10, 25, 0, 1, 0, 0, time.UTC).In(stockholm)
 	start := now.Truncate(time.Hour)
 	response := ApiResponseJSON{RequestTime: now.Add(-2 * time.Minute).Unix()}
-	for _, minutes := range []int{-60, 0, 30, 60, 12 * 60, 13 * 60, 14 * 60, 23 * 60, 24 * 60, 29 * 60} {
+	for _, minutes := range []int{-60, 0, 30, 60, 12 * 60, 13 * 60, 14 * 60, 23 * 60, 24 * 60, 29 * 60, 47 * 60, 48 * 60, 50 * 60} {
 		response.Forecast = append(response.Forecast, Forecast{TimeUnix: start.Add(time.Duration(minutes) * time.Minute).Unix()})
 	}
 
@@ -166,6 +179,7 @@ func TestCompactHourlyWindowsSkipGapsAcrossClockChange(t *testing.T) {
 	}{
 		{14, []int{0, 1, 12, 13}},
 		{24, []int{0, 1, 12, 13, 14, 23}},
+		{48, []int{0, 1, 12, 13, 14, 23, 24, 29, 47}},
 	} {
 		rows := buildCompactResponse(response, tc.hours, now).Forecast
 		if len(rows) != len(tc.want) {

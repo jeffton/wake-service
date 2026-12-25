@@ -12,6 +12,7 @@ import (
 const (
 	compactForecastLimit = 12
 	compactDayHours      = 24
+	compactMaxSyncHours  = 48
 )
 
 const (

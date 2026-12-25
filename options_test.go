@@ -71,3 +71,38 @@ func TestLoadOptionsUsesConfiguredDataDir(t *testing.T) {
 		t.Fatalf("unexpected location path %q", options.LocationPath())
 	}
 }
+
+func TestLoadOptionsMaxCloudSyncHoursBounds(t *testing.T) {
+	writeOpts := func(maxHours string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "options.json")
+		body := `{
+  "userAgent": "Wake test",
+  "apiKeys": [{"name":"watch","key":"full-key","type":"full","maxCloudSyncHours":` + maxHours + `}],
+  "cron": {
+    "workout": {"command":"true","prompt":"workout"},
+    "wakeup": {"command":"true","prompt":"wakeup"}
+  }
+}`
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Setenv(optionsEnvVar, writeOpts("48"))
+	opts, err := loadOptions()
+	if err != nil {
+		t.Fatalf("expected maxCloudSyncHours=48 to be valid, got %v", err)
+	}
+	if opts.ApiKeys[0].MaxCloudSyncHours != 48 {
+		t.Fatalf("expected 48, got %d", opts.ApiKeys[0].MaxCloudSyncHours)
+	}
+
+	for _, invalid := range []string{"-1", "49"} {
+		t.Setenv(optionsEnvVar, writeOpts(invalid))
+		if _, err := loadOptions(); err == nil {
+			t.Errorf("expected maxCloudSyncHours=%s to fail validation", invalid)
+		}
+	}
+}

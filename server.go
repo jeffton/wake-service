@@ -389,8 +389,8 @@ func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 		}
 	}
 
-	if payload.Hours != 0 && payload.Hours != 16 && payload.Hours != compactDayHours {
-		return SyncPostRequest{}, errors.New("invalid hours value (use 16, 24 or 0)")
+	if payload.Hours != 0 && payload.Hours != 16 && payload.Hours != compactDayHours && payload.Hours != compactMaxSyncHours {
+		return SyncPostRequest{}, errors.New("invalid hours value (use 16, 24, 48 or 0)")
 	}
 
 	return SyncPostRequest{
