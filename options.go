@@ -23,10 +23,9 @@ type Options struct {
 }
 
 type ApiKey struct {
-	Name              string `json:"name"`
-	Key               string `json:"key"`
-	Type              string `json:"type"`
-	MaxCloudSyncHours int    `json:"maxCloudSyncHours,omitempty"`
+	Name string `json:"name"`
+	Key  string `json:"key"`
+	Type string `json:"type"`
 }
 
 type CronOptions struct {
@@ -89,9 +88,6 @@ func loadOptions() (Options, error) {
 	}
 
 	for _, key := range options.ApiKeys {
-		if key.MaxCloudSyncHours < 0 || key.MaxCloudSyncHours > compactMaxSyncHours {
-			return Options{}, fmt.Errorf("api key %s: maxCloudSyncHours must be between 0 and %d", key.Name, compactMaxSyncHours)
-		}
 		if key.Type != apiKeyTypeWeather && key.Type != apiKeyTypeFull {
 			return Options{}, fmt.Errorf("api key %s has invalid type %q (use weather or full)", key.Name, key.Type)
 		}

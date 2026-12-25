@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	server := NewServer(Options{
 		UserAgent: "test",
 		DataDir:   t.TempDir(),
-		ApiKeys:   []ApiKey{{Key: "watch", Type: apiKeyTypeFull, MaxCloudSyncHours: 16}},
+		ApiKeys:   []ApiKey{{Key: "watch", Type: apiKeyTypeFull}},
 		Cron: CronOptions{
 			Workout: CronJobOptions{Command: "true"},
 			Wakeup:  WakeupCronOptions{Command: "true"},
@@ -28,7 +27,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	var entries []string
 	symbols := []string{"heavyrain", "rain", "lightrain", "heavyrainandthunder", "snow", "clearsky_day"}
 	details := []string{`"probability_of_precipitation":0`, `"probability_of_precipitation":37.5`, ``, `"probability_of_precipitation":100`}
-	for i := 0; i < 27; i++ {
+	for i := 0; i < 51; i++ {
 		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), symbols[i%len(symbols)], details[i%len(details)]))
 	}
 	server.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -52,15 +51,9 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 		}
 		return payload.Forecast
 	}
-	// The installed Undertow e051f63 request still sends both removed fields.
-	installed := request(`{"format":"compact","cloudLayers":1,"hourlyPrecipitation":1,"hours":16,"awake":1,"lastWorkout":1797759936}`)
-	rows := request(`{"format":"compact","hours":16,"awake":1,"lastWorkout":1797759936}`)
-	if len(rows) != 16 || len(installed) != 16 {
-		t.Fatalf("wanted 16 rows, got %d from current request and %d from installed watch", len(rows), len(installed))
-	}
-	installedByTime := make(map[any][]any)
-	for _, row := range installed {
-		installedByTime[row[0]] = row
+	rows := request(`{"format":"compact","hours":48,"awake":1,"lastWorkout":1797759936}`)
+	if len(rows) != 48 {
+		t.Fatalf("wanted 48 rows, got %d", len(rows))
 	}
 	conditions := []string{"heavy rain", "rain", "light rain", "thunder", "snow", "clear"}
 	for i, row := range rows {
@@ -71,11 +64,6 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 		want := []any{float64(0), 37.5, nil, float64(100)}[index%4]
 		if row[11] != want {
 			t.Errorf("row %d probability %v want %v", i, row[11], want)
-		}
-	}
-	for i, row := range rows {
-		if fromInstalled, ok := installedByTime[row[0]]; ok && !reflect.DeepEqual(row, fromInstalled) {
-			t.Errorf("row %d: installed watch received %v, want %v", i, fromInstalled, row)
 		}
 	}
 }

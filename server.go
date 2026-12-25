@@ -181,9 +181,6 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		appendResponseError(&response, fmt.Sprintf("cron error: %v", err))
 	}
 
-	if limit := key.ApiKey.MaxCloudSyncHours; limit > 0 && request.Format == formatCompact {
-		request.Hours = min(request.Hours, limit)
-	}
 	s.writeWeatherResponse(w, request.Format, response, request.Hours)
 }
 
@@ -389,8 +386,8 @@ func readSyncPost(r *http.Request) (SyncPostRequest, error) {
 		}
 	}
 
-	if payload.Hours != 0 && payload.Hours != 16 && payload.Hours != compactDayHours && payload.Hours != compactMaxSyncHours {
-		return SyncPostRequest{}, errors.New("invalid hours value (use 16, 24, 48 or 0)")
+	if payload.Hours < 0 || payload.Hours > compactMaxSyncHours {
+		return SyncPostRequest{}, fmt.Errorf("invalid hours value (use 0..%d)", compactMaxSyncHours)
 	}
 
 	return SyncPostRequest{

@@ -17,7 +17,6 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		DataDir:   t.TempDir(),
 		ApiKeys: []ApiKey{
 			{Key: "test", Type: apiKeyTypeFull},
-			{Key: "watch", Type: apiKeyTypeFull, MaxCloudSyncHours: 14},
 		},
 	})
 	if _, err := writeLocation(server.options.LocationPath(), Position{Lat: 59, Lon: 10}, ""); err != nil {
@@ -101,15 +100,17 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		}
 	}
 
+	oneHour := compact(http.MethodPost, "/sync", `{"format":"compact","hours":1}`)
+	if len(oneHour) != 1 {
+		t.Fatalf("1-hour window: got %d rows, want 1", len(oneHour))
+	}
+	checkRows(oneHour)
+
 	wide := compact(http.MethodPost, "/sync", `{"format":"compact","hours":24}`)
 	if len(wide) != 24 {
 		t.Fatalf("24-hour window: got %d rows, want 24", len(wide))
 	}
 	checkRows(wide)
-	wideByTime := make(map[string][]json.RawMessage)
-	for _, row := range wide {
-		wideByTime[string(row[0])] = row
-	}
 
 	twoDay := compact(http.MethodPost, "/sync", `{"format":"compact","hours":48}`)
 	if len(twoDay) != 48 {
@@ -131,29 +132,14 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 		t.Fatalf("JSON forecast: HTTP %d, entries = %d, error = %v", standardJSON.Code, len(payload.Forecast), err)
 	}
 
-	apiKey = "watch"
-	for _, reqHours := range []int{24, 48} {
-		limited := compact(http.MethodPost, "/sync", fmt.Sprintf(`{"format":"compact","hours":%d}`, reqHours))
-		if len(limited) != 14 {
-			t.Fatalf("watch key (%dh): want 14 rows, got %d", reqHours, len(limited))
-		}
-		for i, row := range limited {
-			if base, ok := wideByTime[string(row[0])]; ok && !reflect.DeepEqual(row, base) {
-				t.Errorf("watch key (%dh) changed row %d: %s", reqHours, i, row)
-			}
-		}
-	}
-	if got := compact(http.MethodPost, "/sync", `{"format":"compact"}`); !reflect.DeepEqual(got, standard) {
-		t.Error("watch key changed the default window")
-	}
-	if got := request(http.MethodPost, "/sync", `{"format":"json","hours":24}`); got.Code != http.StatusOK || got.Body.String() != standardJSON.Body.String() {
-		t.Error("watch key changed JSON output")
+	if got := request(http.MethodPost, "/sync", `{"format":"json","hours":48}`); got.Code != http.StatusOK || got.Body.String() != standardJSON.Body.String() {
+		t.Error("hours changed JSON output")
 	}
 	if locationHits != 1 {
 		t.Errorf("Locationforecast fetched %d times; want 1 across formats", locationHits)
 	}
 
-	for _, invalid := range []string{"12", "25", "49", "-1", "24.5", "true", `"24"`} {
+	for _, invalid := range []string{"49", "-1", "24.5", "true", `"24"`} {
 		response := request(http.MethodPost, "/sync", `{"format":"compact","hours":`+invalid+`}`)
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("hours %s: got HTTP %d; want 400", invalid, response.Code)

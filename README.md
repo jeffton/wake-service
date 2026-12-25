@@ -155,7 +155,7 @@ Fields:
 - `lastWorkout` (int, optional): timestamp-like marker for the most recent workout. The value is treated as an opaque number and only compared to the last stored value. `0` or omitted is treated as "no workout" and is ignored.
 - `awake` (optional): `1` when the user is awake, `0` when the user is asleep. The wakeup cron command runs the first time `awake=1` is received after the configured wakeup hour on a date.
 - `format` (optional): `json` (default) or `compact`.
-- `hours` (int, optional): `16`, `24`, or `48` selects that many hours starting with the current hour in a compact response. Only available hourly rows are returned, with their original timestamps; gaps are not filled. Omit it or send `0` to use the 12-row default window. Other values are rejected; `null` is treated as omitted. This option does not change JSON responses or `/weather`.
+- `hours` (int, optional): `1`–`48` selects that many hours starting with the current hour in a compact response. Only available hourly rows are returned, with their original timestamps; gaps are not filled. Omit it or send `0` to use the 12-row default window. Values outside `0`–`48` are rejected; `null` is treated as omitted. This option does not change JSON responses or `/weather`.
 
 `/weather` and `/sync` return an error when they need the stored location and none has been saved.
 
@@ -209,7 +209,6 @@ Notes:
 
 - `userAgent` is required and must be a descriptive identifier for the MET API.
 - `apiKeys` is required and every key must have type `weather` or `full`.
-- A `full` key can set `maxCloudSyncHours` to shorten only `POST /sync` requests with `format: "compact"` and `hours: 16`, `hours: 24`, or `hours: 48`. An omitted or zero value keeps the requested window. For example, `14` covers Undertow’s rolling 12-hour graph through the next change of hour while reducing background memory use. A shorter window also reduces offline coverage. Missing hours remain gaps.
 - `dataDir` stores Wake's mutable data files: `location.json`, `calendar.json`, and `sync-state.json`. It defaults to the directory containing the options file.
 - `cron.workout.command` and `cron.workout.prompt` are required.
 - `cron.wakeup.command` and `cron.wakeup.prompt` are required.
