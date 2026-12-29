@@ -88,6 +88,7 @@ type NowcastTimeseriesEntry struct {
 				PrecipitationRate        *float64 `json:"precipitation_rate"`
 				WindFromDirection        *float64 `json:"wind_from_direction"`
 				WindSpeed                *float64 `json:"wind_speed"`
+				WindSpeedOfGust          *float64 `json:"wind_speed_of_gust"`
 				UltravioletIndexClearSky *float64 `json:"ultraviolet_index_clear_sky"`
 			} `json:"details"`
 		} `json:"instant"`
@@ -114,6 +115,7 @@ type WeatherTimeseriesEntry struct {
 				CloudAreaFractionHigh    *float64 `json:"cloud_area_fraction_high"`
 				WindFromDirection        float64  `json:"wind_from_direction"`
 				WindSpeed                float64  `json:"wind_speed"`
+				WindSpeedOfGust          *float64 `json:"wind_speed_of_gust"`
 				UltravioletIndexClearSky float64  `json:"ultraviolet_index_clear_sky"`
 			} `json:"details"`
 		} `json:"instant"`

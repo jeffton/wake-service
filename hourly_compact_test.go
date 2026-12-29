@@ -27,8 +27,9 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	var entries []string
 	symbols := []string{"heavyrain", "rain", "lightrain", "heavyrainandthunder", "snow", "clearsky_day"}
 	details := []string{`"probability_of_precipitation":0,"precipitation_amount":0`, `"probability_of_precipitation":37.5,"precipitation_amount":0.3`, ``, `"probability_of_precipitation":100,"precipitation_amount":2.8`}
+	gusts := []string{`,"wind_speed_of_gust":0`, `,"wind_speed_of_gust":13.4`, ``, `,"wind_speed_of_gust":19.8`}
 	for i := 0; i < 51; i++ {
-		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), symbols[i%len(symbols)], details[i%len(details)]))
+		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"wind_speed":7.2,"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10%s}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), gusts[i%len(gusts)], symbols[i%len(symbols)], details[i%len(details)]))
 	}
 	server.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "locationforecast") {
@@ -58,7 +59,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	conditions := []string{"heavy rain", "rain", "light rain", "thunder", "snow", "clear"}
 	for i, row := range rows {
 		index := int((int64(row[0].(float64)) - now.Unix()) / 3600)
-		if len(row) != 13 || row[7] != conditions[index%len(symbols)] || row[10] != float64(30<<16|20<<8|10) {
+		if len(row) != 14 || row[5] != 7.2 || row[7] != conditions[index%len(symbols)] || row[10] != float64(30<<16|20<<8|10) {
 			t.Fatalf("row %d layout or values: %v", i, row)
 		}
 		want := []any{float64(0), 37.5, nil, float64(100)}[index%4]
@@ -68,6 +69,10 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 		wantAmount := []any{float64(0), 0.3, nil, 2.8}[index%4]
 		if row[12] != wantAmount {
 			t.Errorf("row %d amount %v want %v", i, row[12], wantAmount)
+		}
+		wantGust := []any{float64(0), 13.4, nil, 19.8}[index%4]
+		if row[13] != wantGust {
+			t.Errorf("row %d wind gust %v want %v", i, row[13], wantGust)
 		}
 	}
 }
@@ -82,15 +87,23 @@ func TestCompactHeavyRainNowcast(t *testing.T) {
 		e := NowcastTimeseriesEntry{Time: now.Format(time.RFC3339)}
 		e.Data.Next1Hours.Summary.SymbolCode = tc.symbol
 		amount := 2.4
+		gust := 15.6
+		e.Data.Instant.Details.WindSpeedOfGust = &gust
 		e.Data.Next1Hours.Details.PrecipitationAmount = &amount
 		n.Properties.Timeseries = append(n.Properties.Timeseries, e)
 		applyNowcast(forecasts, map[int64]bool{now.Unix(): true}, n, now)
 		rows := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}}, 0, now).Forecast
+		if len(rows[0]) != 14 {
+			t.Fatalf("%s got %d fields want 14", tc.symbol, len(rows[0]))
+		}
 		if got := rows[0][7]; got != tc.want {
 			t.Errorf("%s got %v want %s", tc.symbol, got, tc.want)
 		}
 		if got := rows[0][12]; got != amount {
 			t.Errorf("%s amount got %v want %v", tc.symbol, got, amount)
+		}
+		if got := rows[0][13]; got != gust {
+			t.Errorf("%s gust got %v want %v", tc.symbol, got, gust)
 		}
 	}
 }

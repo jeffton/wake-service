@@ -29,6 +29,7 @@ func TestNowcastOverridesCurrentLocationForecast(t *testing.T) {
 	condition := "partly cloudy 40"
 	temperature := 20.7
 	windSpeed := 3.6
+	windGust := 8.9
 	windDirection := 140.0
 	precipitationProbability := 12.3
 	precipitationAmount := 0.0
@@ -38,6 +39,7 @@ func TestNowcastOverridesCurrentLocationForecast(t *testing.T) {
 			TimeUnix:                 currentHour,
 			Temperature:              &temperature,
 			WindSpeed:                &windSpeed,
+			WindGust:                 &windGust,
 			WindDirection:            &windDirection,
 			Condition:                &condition,
 			Precipitation1Hour:       &precipitationProbability,
@@ -58,7 +60,8 @@ func TestNowcastOverridesCurrentLocationForecast(t *testing.T) {
 						"air_temperature": 20.4,
 						"precipitation_rate": 9.4,
 						"wind_from_direction": 138.3,
-						"wind_speed": 3.6
+						"wind_speed": 3.6,
+						"wind_speed_of_gust": 12.4
 					}},
 					"next_1_hours": {
 						"summary": {"symbol_code": "heavyrainshowersandthunder_day"},
@@ -88,6 +91,9 @@ func TestNowcastOverridesCurrentLocationForecast(t *testing.T) {
 	if got.Temperature == nil || *got.Temperature != 20.4 {
 		t.Fatalf("temperature = %v, want 20.4", got.Temperature)
 	}
+	if got.WindGust == nil || *got.WindGust != 12.4 {
+		t.Fatalf("wind gust = %v, want 12.4", got.WindGust)
+	}
 }
 
 func TestDryNowcastPreservesLocationForecastPrecipitationAndCondition(t *testing.T) {
@@ -95,8 +101,10 @@ func TestDryNowcastPreservesLocationForecastPrecipitationAndCondition(t *testing
 	currentHour := now.Truncate(time.Hour).Unix()
 	probability := 44.4
 	condition := "partly cloudy 80"
+	gust := 9.5
 	forecasts := map[int64]*Forecast{currentHour: {
 		TimeUnix:             currentHour,
+		WindGust:             &gust,
 		Precipitation12Hours: &probability,
 		Condition:            &condition,
 	}}
@@ -116,6 +124,9 @@ func TestDryNowcastPreservesLocationForecastPrecipitationAndCondition(t *testing
 	}
 	if got := forecasts[currentHour].Condition; got == nil || *got != "partly cloudy 80" {
 		t.Fatalf("condition = %v, want preserved Locationforecast condition", got)
+	}
+	if got := forecasts[currentHour].WindGust; got == nil || *got != 9.5 {
+		t.Fatalf("wind gust = %v, want preserved Locationforecast value 9.5", got)
 	}
 }
 

@@ -12,7 +12,7 @@ func TestHourlyPrecipitationInJSONForecast(t *testing.T) {
 		"properties":{"timeseries":[{
 			"time":"2026-07-31T12:00:00Z",
 			"data":{
-				"instant":{"details":{}},
+				"instant":{"details":{"wind_speed":7.5,"wind_speed_of_gust":14.2}},
 				"next_1_hours":{"summary":{"symbol_code":"heavyrain"},"details":{
 					"probability_of_precipitation":37,
 					"precipitation_amount":0.4
@@ -55,6 +55,9 @@ func TestHourlyPrecipitationInJSONForecast(t *testing.T) {
 	if forecastOutput["precipitationAmount1hour"] != 0.4 {
 		t.Errorf("JSON precipitationAmount1hour = %v, want 0.4", forecastOutput["precipitationAmount1hour"])
 	}
+	if forecastOutput["windGust"] != 14.2 {
+		t.Errorf("JSON windGust = %v, want 14.2", forecastOutput["windGust"])
+	}
 
 	units := output["meta"].(map[string]any)["units"].(map[string]any)
 	if units["precipitation1hour"] != "percent" {
@@ -62,6 +65,9 @@ func TestHourlyPrecipitationInJSONForecast(t *testing.T) {
 	}
 	if units["precipitationAmount1hour"] != "mm" {
 		t.Errorf("precipitationAmount1hour unit = %v, want mm", units["precipitationAmount1hour"])
+	}
+	if units["windGust"] != "m/s" {
+		t.Errorf("windGust unit = %v, want m/s", units["windGust"])
 	}
 }
 
@@ -90,5 +96,8 @@ func TestUnavailableHourlyPrecipitationOmittedFromJSON(t *testing.T) {
 	}
 	if _, ok := output["precipitationAmount1hour"]; ok {
 		t.Error("precipitationAmount1hour should be omitted when unavailable")
+	}
+	if _, ok := output["windGust"]; ok {
+		t.Error("windGust should be omitted when unavailable")
 	}
 }

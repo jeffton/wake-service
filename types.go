@@ -17,6 +17,7 @@ type Forecast struct {
 	WaveDirection            *float64    `json:"waveDirection,omitempty"`
 	Temperature              *float64    `json:"temperature,omitempty"`
 	WindSpeed                *float64    `json:"windSpeed,omitempty"`
+	WindGust                 *float64    `json:"windGust,omitempty"`
 	WindDirection            *float64    `json:"windDirection,omitempty"`
 	CloudCover               *CloudCover `json:"cloudCover,omitempty"`
 	Condition                *string     `json:"condition,omitempty"`
@@ -55,6 +56,7 @@ type ForecastUnits struct {
 	WaveDirection            string `json:"waveDirection"`
 	Temperature              string `json:"temperature"`
 	WindSpeed                string `json:"windSpeed"`
+	WindGust                 string `json:"windGust"`
 	WindDirection            string `json:"windDirection"`
 	CloudCover               string `json:"cloudCover"`
 	Condition                string `json:"condition"`

@@ -28,6 +28,7 @@ const (
 	ForecastIdxCloudLayers
 	ForecastIdxHourlyPrecipitation
 	ForecastIdxHourlyPrecipitationAmount
+	ForecastIdxWindGust
 	ForecastEntrySize
 )
 
@@ -42,6 +43,7 @@ func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrR
 				WaveDirection:            "degrees",
 				Temperature:              "celsius",
 				WindSpeed:                "m/s",
+				WindGust:                 "m/s",
 				WindDirection:            "degrees",
 				CloudCover:               "percent",
 				Condition:                "text",
@@ -127,6 +129,7 @@ func addWeatherDetails(forecast *Forecast, entry WeatherTimeseriesEntry) {
 	details := entry.Data.Instant.Details
 	forecast.Temperature = floatPtr(details.AirTemperature)
 	forecast.WindSpeed = floatPtr(details.WindSpeed)
+	forecast.WindGust = details.WindSpeedOfGust
 	forecast.WindDirection = floatPtr(details.WindFromDirection)
 	forecast.CloudCover = buildCloudCover(entry)
 	forecast.UvIndex = floatPtr(details.UltravioletIndexClearSky)
@@ -190,6 +193,9 @@ func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, da
 	}
 	if details.WindSpeed != nil {
 		forecast.WindSpeed = details.WindSpeed
+	}
+	if details.WindSpeedOfGust != nil {
+		forecast.WindGust = details.WindSpeedOfGust
 	}
 	if details.WindFromDirection != nil {
 		forecast.WindDirection = details.WindFromDirection
@@ -409,6 +415,9 @@ func forecastToCompactArray(f Forecast) []any {
 	}
 	if f.PrecipitationAmount1Hour != nil {
 		entry[ForecastIdxHourlyPrecipitationAmount] = *f.PrecipitationAmount1Hour
+	}
+	if f.WindGust != nil {
+		entry[ForecastIdxWindGust] = *f.WindGust
 	}
 
 	return entry
