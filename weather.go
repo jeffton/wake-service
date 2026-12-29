@@ -24,7 +24,6 @@ const (
 	ForecastIdxWindDirection
 	ForecastIdxCondition
 	ForecastIdxUvIndex
-	ForecastIdxPrecipitation
 	ForecastIdxCloudLayers
 	ForecastIdxHourlyPrecipitation
 	ForecastIdxHourlyPrecipitationAmount
@@ -50,7 +49,6 @@ func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrR
 				UvIndex:                  "index",
 				Precipitation1Hour:       "percent",
 				PrecipitationAmount1Hour: "mm",
-				Precipitation12Hours:     "percent",
 			},
 		},
 		RequestPosition: Coordinates{requestPos.Lat, requestPos.Lon},
@@ -133,15 +131,18 @@ func addWeatherDetails(forecast *Forecast, entry WeatherTimeseriesEntry) {
 	forecast.WindDirection = floatPtr(details.WindFromDirection)
 	forecast.CloudCover = buildCloudCover(entry)
 	forecast.UvIndex = floatPtr(details.UltravioletIndexClearSky)
-	forecast.Precipitation1Hour = entry.Data.Next1Hours.Details.ProbabilityOfPrecipitation
-	forecast.PrecipitationAmount1Hour = entry.Data.Next1Hours.Details.PrecipitationAmount
+	amount := entry.Data.Next1Hours.Details.PrecipitationAmount
+	probability := entry.Data.Next1Hours.Details.ProbabilityOfPrecipitation
+	if amount != nil && *amount > 0 && (probability == nil || *probability == 0) {
+		probability = floatPtr(100)
+	}
+	forecast.Precipitation1Hour = probability
+	forecast.PrecipitationAmount1Hour = amount
 
 	if condition := mapSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode, entry); condition != "" {
 		forecast.Condition = &condition
 		forecast.HeavyRain = condition == "rain" && strings.Contains(strings.ToLower(entry.Data.Next1Hours.Summary.SymbolCode), "heavy")
 	}
-
-	forecast.Precipitation12Hours = entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation
 }
 
 func sortedWeatherForecasts(forecasts map[int64]*Forecast, weatherTimes map[int64]bool) []Forecast {
@@ -385,9 +386,6 @@ func forecastToCompactArray(f Forecast) []any {
 	}
 	if f.UvIndex != nil {
 		entry[ForecastIdxUvIndex] = *f.UvIndex
-	}
-	if f.Precipitation12Hours != nil {
-		entry[ForecastIdxPrecipitation] = *f.Precipitation12Hours
 	}
 	entry[ForecastIdxCloudLayers] = packCloudLayers(f.CloudCover)
 	if f.Precipitation1Hour != nil {

@@ -33,7 +33,6 @@ func TestNowcastKeepsHourlyPrecipitationSeparate(t *testing.T) {
 	windDirection := 140.0
 	precipitationProbability := 12.3
 	precipitationAmount := 0.0
-	precipitation12Hours := 44.4
 	forecasts := map[int64]*Forecast{
 		currentHour: {
 			TimeUnix:                 currentHour,
@@ -44,7 +43,6 @@ func TestNowcastKeepsHourlyPrecipitationSeparate(t *testing.T) {
 			Condition:                &condition,
 			Precipitation1Hour:       &precipitationProbability,
 			PrecipitationAmount1Hour: &precipitationAmount,
-			Precipitation12Hours:     &precipitation12Hours,
 		},
 	}
 	weatherTimes := map[int64]bool{currentHour: true}
@@ -88,9 +86,6 @@ func TestNowcastKeepsHourlyPrecipitationSeparate(t *testing.T) {
 	if got.PrecipitationAmount1Hour == nil || *got.PrecipitationAmount1Hour != 0 {
 		t.Fatalf("05–06 precipitation = %v, want 0", got.PrecipitationAmount1Hour)
 	}
-	if got.Precipitation12Hours == nil || *got.Precipitation12Hours != 44.4 {
-		t.Fatalf("12-hour precipitation probability = %v, want 44.4", got.Precipitation12Hours)
-	}
 	if got.Temperature == nil || *got.Temperature != 20.4 {
 		t.Fatalf("temperature = %v, want 20.4", got.Temperature)
 	}
@@ -106,10 +101,10 @@ func TestDryNowcastPreservesLocationForecastPrecipitationAndCondition(t *testing
 	condition := "partly cloudy 80"
 	gust := 9.5
 	forecasts := map[int64]*Forecast{currentHour: {
-		TimeUnix:             currentHour,
-		WindGust:             &gust,
-		Precipitation12Hours: &probability,
-		Condition:            &condition,
+		TimeUnix:           currentHour,
+		WindGust:           &gust,
+		Precipitation1Hour: &probability,
+		Condition:          &condition,
 	}}
 	nowcast := &NowcastYrResponse{}
 	nowcast.Properties.Meta.RadarCoverage = "ok"
@@ -125,8 +120,8 @@ func TestDryNowcastPreservesLocationForecastPrecipitationAndCondition(t *testing
 	if current == nil || *current.PrecipitationAmount1Hour != 0 || *current.PrecipitationRate != 0 {
 		t.Fatal("explicit dry nowcast missing")
 	}
-	if got := forecasts[currentHour].Precipitation12Hours; got == nil || *got != 44.4 {
-		t.Fatalf("12-hour precipitation probability = %v, want preserved value 44.4", got)
+	if got := forecasts[currentHour].Precipitation1Hour; got == nil || *got != 44.4 {
+		t.Fatalf("hourly precipitation probability = %v, want preserved value 44.4", got)
 	}
 	if got := forecasts[currentHour].Condition; got == nil || *got != "partly cloudy 80" {
 		t.Fatalf("condition = %v, want preserved Locationforecast condition", got)
@@ -168,10 +163,11 @@ func TestRollingRainDoesNotChangeHourlyTotals(t *testing.T) {
 			}
 			var total float64
 			for _, row := range compact.Forecast {
-				if row[9] != nil || row[11] != nil {
-					t.Fatalf("invented rain probability: %v", row)
+				amount := row[11].(float64)
+				if (amount == 0 && row[10] != nil) || (amount > 0 && row[10] != 100.0) {
+					t.Fatalf("incorrect rain probability: %v", row)
 				}
-				total += row[12].(float64)
+				total += amount
 			}
 			if want := 6.1 * float64(hours/24); total != want {
 				t.Errorf("%v: %dh total %v, want %v", now, hours, total, want)
@@ -193,7 +189,7 @@ func TestDryNowcastClearsRainIconOnly(t *testing.T) {
 	n.Properties.Timeseries = []NowcastTimeseriesEntry{e}
 	applyNowcast(map[int64]*Forecast{hour: forecast}, map[int64]bool{hour: true}, n, now)
 	row := forecastToCompactArray(*forecast)
-	if row[7] != "cloudy" || row[12] != 0.2 {
+	if row[7] != "cloudy" || row[11] != 0.2 {
 		t.Fatalf("expected a dry icon and 0.2 mm for 12–13, got %v", row)
 	}
 }

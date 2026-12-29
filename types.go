@@ -25,7 +25,6 @@ type Forecast struct {
 	UvIndex                  *float64    `json:"uvIndex,omitempty"`
 	Precipitation1Hour       *float64    `json:"precipitation1hour,omitempty"`
 	PrecipitationAmount1Hour *float64    `json:"precipitationAmount1hour,omitempty"`
-	Precipitation12Hours     *float64    `json:"precipitation12hours,omitempty"`
 }
 
 type CloudCover struct {
@@ -70,7 +69,6 @@ type ForecastUnits struct {
 	UvIndex                  string `json:"uvIndex"`
 	Precipitation1Hour       string `json:"precipitation1hour"`
 	PrecipitationAmount1Hour string `json:"precipitationAmount1hour"`
-	Precipitation12Hours     string `json:"precipitation12hours"`
 }
 
 type ApiResponseCompact struct {
