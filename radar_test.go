@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+func TestRadarSmoothing(t *testing.T) {
+	rain := make([]float32, radarSize*radarSize)
+	const center = radarSize*64 + 64
+	rain[center] = 8
+	rain[center-1] = -1
+	rain[center+20] = 0.1
+	bands := radarBands(rain)
+	const peak = frameSize*128 + 128
+	if bands[peak] != rainCoral || bands[peak-2] != missing || bands[peak+40] != 0 {
+		t.Fatalf("expected a retained storm core, a coverage gap and no isolated speck; got %d, %d, %d", bands[peak], bands[peak-2], bands[peak+40])
+	}
+	if radarColor(shoreline, bands, 128, 128) != stormShore {
+		t.Fatal("storm hid the coastline")
+	}
+}
+
 func TestRadarImageTicket(t *testing.T) {
 	s := NewServer(Options{
 		UserAgent: "Wake radar test",
@@ -72,12 +88,12 @@ func TestRadarImageTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sheet.Bounds().Dx() != 384 || sheet.Bounds().Dy() != 384 || image.Header().Get("Content-Type") != "image/png" {
+	if sheet.Bounds().Dx() != 768 || sheet.Bounds().Dy() != 768 || image.Header().Get("Content-Type") != "image/png" {
 		t.Fatal("expected a 3×3 PNG frame sheet")
 	}
 	for i := range 9 {
-		x, y := 128*(i%3)+64, 128*(i/3)+64
-		if sheet.At(x, y) != radarPalette[9] {
+		x, y := 256*(i%3)+128, 256*(i/3)+128
+		if sheet.At(x, y) != radarPalette[rainGold] {
 			t.Fatalf("frame %d rain is not centred on the requested position", i)
 		}
 	}
