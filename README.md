@@ -6,7 +6,7 @@ Weather and regional ocean data are provided by the [Norwegian Meteorological In
 
 ## Endpoints
 
-All endpoints require an `X-Api-Key` header.
+All API calls require an `X-Api-Key` header. The radar PNG uses a temporary image ticket instead.
 
 ### `GET /location`
 
@@ -88,6 +88,18 @@ Both endpoints use this compact layout (zero-based):
 
 Cloud layer percentages are rounded to integers. A missing layer is encoded as `255`; if all three are missing, the field is `null`. Hourly precipitation probability, precipitation amount, and wind gust speed may be fractional; `null` means unavailable, distinct from `0`.
 
+### `GET /radar`
+
+Uses the same position and key rules as `/weather`. A full key may omit `lat` and `lon` to use the stored location. The endpoint is independent of `/sync`. Wake serializes the small OPeNDAP slices as requested by MET.
+
+- `times`: nine Unix timestamps, in five-minute steps. The first three frames are observed; the next six are forecasts after the last observation. Both use MET's actual sample times, not the request time.
+- `image`: a relative path to one 384×384 indexed PNG. Fetch it with GET, **without** an API key: Garmin's image proxy cannot supply custom headers. The random path is a bearer ticket for that image only. Keep it private. Wake caches the result by 1 km cell for up to five minutes. Tickets expire ten minutes after generation; the previous image remains available during a refresh.
+- Outside coverage: HTTP 200 with `{"times":[],"image":""}`. Missing cells on a partially covered map are hatched. MET errors or an expired forecast window return HTTP 502.
+
+Frames are 128×128, three across and three down in reading order. Pixel (64, 64) marks the requested grid cell. Native grid spacing is 1 km. Color steps start at 0.05, 0.3, 1, 2, 4, 8 and 16 mm/h, from blue through cyan and green to yellow, coral and pink.
+
+[MET Norway](https://www.met.no/en/free-meteorological-data/Licensing-and-crediting) provides the [observed Nordic radar composite](https://thredds.met.no/thredds/catalog/remotesensing/reflectivity-nordic/catalog.html) and [radar nowcasts](https://thredds.met.no/thredds/catalog/radarnowcasting/catalog.html) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Wake crops and colors the `lwe_precipitation_rate` grids and overlays [Natural Earth coastlines and lakes](radar/README.md).
+
 ### `POST /calendar`
 
 Replaces the stored calendar snapshot. Requires a `full` API key. Batty Companion sends selected calendars and upcoming events for the next 7 days.
@@ -167,7 +179,7 @@ Fields:
 
 There are two API key types:
 
-- `weather`: can call `/weather` with supplied `lat` and `lon` coordinates.
+- `weather`: can call `/weather` and `/radar` with supplied `lat` and `lon` coordinates.
 - `full`: can call all endpoints, use the stored location, update the stored location, and run sync.
 
 ## Options file

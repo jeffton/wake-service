@@ -23,6 +23,7 @@ const (
 type Server struct {
 	options    Options
 	cache      *ForecastCache
+	radar      radarCache
 	httpClient *http.Client
 }
 
@@ -37,6 +38,8 @@ func NewServer(options Options) *Server {
 func (s *Server) routes() {
 	http.HandleFunc("/location", s.handleLocation)
 	http.HandleFunc("/weather", s.handleWeather)
+	http.HandleFunc("/radar", s.handleRadar)
+	http.HandleFunc("/radar/", s.handleRadarImage)
 	http.HandleFunc("/sync", s.handleSync)
 	http.HandleFunc("/calendar", s.handleCalendar)
 }
