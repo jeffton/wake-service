@@ -1,7 +1,5 @@
 package main
 
-import "time"
-
 type Position struct {
 	Lat float64 `json:"lat"`
 	Lon float64 `json:"lon"`
@@ -79,9 +77,4 @@ type ApiResponseCompact struct {
 	RequestTime           int64        `json:"requestTime"`
 	Forecast              [][]any      `json:"forecast,omitempty"`
 	Error                 interface{}  `json:"error,omitempty"`
-}
-
-type CacheEntry struct {
-	Created time.Time
-	Data    ApiResponseJSON
 }

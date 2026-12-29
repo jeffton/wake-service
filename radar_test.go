@@ -25,7 +25,7 @@ func TestRadarImageTicket(t *testing.T) {
 	obs := "remotesensing/reflectivity-nordic/" + now.Format("2006/01") + "/" + radarMETObs + now.Format("20060102") + ".nc"
 	run := radarMETRun + now.Format("20060102T150405Z.nc")
 	crop := "[1884:2011][606:733]"
-	s.httpClient = &http.Client{Transport: radarMETFixtureTransport(t, map[string][]byte{
+	s.upstream.client = &http.Client{Transport: radarMETFixtureTransport(t, map[string][]byte{
 		"catalog/radarnowcasting/catalog.xml":                       []byte(fmt.Sprintf(`<catalog><dataset><dataset urlPath="%s"/></dataset></catalog>`, run)),
 		"dodsC/" + obs + ".dods?time":                               radarMETFixtureTimes(first, 3),
 		"dodsC/" + obs + ".dods?lwe_precipitation_rate[0:2]" + crop: radarMETFixtureFrames(first, 3, true),

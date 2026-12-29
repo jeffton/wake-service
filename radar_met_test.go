@@ -64,7 +64,7 @@ func TestRadarMETSplicesObservationsAtMidnight(t *testing.T) {
 				"dodsC/" + best + ".dods?lwe_precipitation_rate[2:7]" + crop:      radarMETFixtureFrames(anchor.Add(5*time.Minute), 6, tc.hasData),
 			}
 			client := &http.Client{Transport: radarMETFixtureTransport(t, body)}
-			got, err := (metRadar{client, "Wake radar test"}).fetch(context.Background(), anchor.Add(7*time.Minute), 55.604, 13.0038)
+			got, err := newUpstream(client, "Wake radar test").fetchRadar(context.Background(), anchor.Add(7*time.Minute), 55.604, 13.0038)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func TestRadarMETReportsUpstreamFailure(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 503, Status: "503 Service Unavailable", Body: http.NoBody}, nil
 	})}
-	got, err := fetchRadar(context.Background(), client, "Wake radar test", 55.604, 13.0038)
+	got, err := newUpstream(client, "Wake radar test").fetchRadar(context.Background(), time.Now().UTC(), 55.604, 13.0038)
 	var status *HTTPStatusError
 	if got != nil || !errors.As(err, &status) || status.StatusCode != 503 {
 		t.Fatalf("upstream failure must not look like missing coverage: got radar=%t err=%v", got != nil, err)

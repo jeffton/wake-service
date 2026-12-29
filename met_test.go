@@ -64,7 +64,7 @@ func TestFetchOceanDataUsesOpenMeteoOutsideYrCoverage(t *testing.T) {
 		}
 	})}
 
-	data, rawBody, err := fetchOceanData(client, "Wake test", Position{Lat: 37.754, Lon: 26.978})
+	data, rawBody, err := newUpstream(client, "Wake test").fetchOceanData(Position{Lat: 37.754, Lon: 26.978})
 	if err != nil {
 		t.Fatalf("fetch ocean data: %v (body %s)", err, rawBody)
 	}
@@ -95,7 +95,7 @@ func TestFetchOceanDataDoesNotFallbackForOtherYrErrors(t *testing.T) {
 		return testHTTPResponse(http.StatusInternalServerError, "upstream failure"), nil
 	})}
 
-	_, rawBody, err := fetchOceanData(client, "Wake test", Position{})
+	_, rawBody, err := newUpstream(client, "Wake test").fetchOceanData(Position{})
 	if err == nil {
 		t.Fatal("expected Yr error")
 	}
@@ -122,7 +122,7 @@ func TestFetchOceanDataDoesNotFallbackForUnrelatedYr422(t *testing.T) {
 		return response, nil
 	})}
 
-	_, _, err := fetchOceanData(client, "Wake test", Position{})
+	_, _, err := newUpstream(client, "Wake test").fetchOceanData(Position{})
 	if err == nil {
 		t.Fatal("expected Yr error")
 	}
@@ -145,7 +145,7 @@ func TestOpenMeteoTreatsResponseWithoutMarineDataAsUnavailable(t *testing.T) {
 		}`), nil
 	})}
 
-	data, rawBody, err := fetchOpenMeteoMarineData(client, "Wake test", Position{})
+	data, rawBody, err := newUpstream(client, "Wake test").fetchOpenMeteoMarineData(Position{})
 	if err != nil {
 		t.Fatalf("error = %v, want nil", err)
 	}
@@ -173,7 +173,7 @@ func TestFetchOceanDataKeepsYrInsideCoverage(t *testing.T) {
 		}`), nil
 	})}
 
-	data, _, err := fetchOceanData(client, "Wake test", Position{Lat: 59, Lon: 10})
+	data, _, err := newUpstream(client, "Wake test").fetchOceanData(Position{Lat: 59, Lon: 10})
 	if err != nil {
 		t.Fatalf("fetch ocean data: %v", err)
 	}

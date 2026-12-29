@@ -47,22 +47,13 @@ func radarGrid(lat, lon float64) (x, y int) {
 	return int(math.Round(796 + east/1000)), int(math.Round(1125 - north/1000))
 }
 
-func fetchRadar(ctx context.Context, client *http.Client, userAgent string, lat, lon float64) (*radarData, error) {
-	return metRadar{client, userAgent}.fetch(ctx, time.Now().UTC(), lat, lon)
-}
-
-type metRadar struct {
-	client    *http.Client
-	userAgent string
-}
-
 type radarMETWindow struct {
 	path  string
 	first int
 	times []time.Time
 }
 
-func (met metRadar) fetch(ctx context.Context, now time.Time, lat, lon float64) (*radarData, error) {
+func (met *upstream) fetchRadar(ctx context.Context, now time.Time, lat, lon float64) (*radarData, error) {
 	x, y := radarGrid(lat, lon)
 	if x < 0 || x >= radarMETWidth || y < 0 || y >= radarMETHeight {
 		return nil, nil
@@ -106,7 +97,7 @@ func (met metRadar) fetch(ctx context.Context, now time.Time, lat, lon float64) 
 	return nil, nil
 }
 
-func (met metRadar) observations(ctx context.Context, now time.Time) ([]radarMETWindow, error) {
+func (met *upstream) observations(ctx context.Context, now time.Time) ([]radarMETWindow, error) {
 	today, err := met.observationDay(ctx, now)
 	if err != nil {
 		var status *HTTPStatusError
@@ -146,7 +137,7 @@ func radarMETCheckCadence(times []time.Time) error {
 	return nil
 }
 
-func (met metRadar) observationDay(ctx context.Context, day time.Time) (radarMETWindow, error) {
+func (met *upstream) observationDay(ctx context.Context, day time.Time) (radarMETWindow, error) {
 	path := "remotesensing/reflectivity-nordic/" + day.Format("2006/01") + "/" + radarMETObs + day.Format("20060102") + ".nc"
 	payload, err := met.dap(ctx, path, "time")
 	if err != nil {
@@ -159,19 +150,18 @@ func (met metRadar) observationDay(ctx context.Context, day time.Time) (radarMET
 	return radarMETWindow{path: path, times: radarMETTimes(values)}, nil
 }
 
-func (met metRadar) catalog(ctx context.Context) ([]string, error) {
-	resp, err := met.get(ctx, "catalog/radarnowcasting/catalog.xml")
+func (met *upstream) catalog(ctx context.Context) ([]string, error) {
+	body, err := met.get(ctx, radarMETBaseURL+"catalog/radarnowcasting/catalog.xml")
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
 	var catalog struct {
 		Runs []struct {
 			Path string `xml:"urlPath,attr"`
 		} `xml:"dataset>dataset"`
 	}
-	if err := xml.NewDecoder(resp.Body).Decode(&catalog); err != nil {
+	if err := xml.Unmarshal(body, &catalog); err != nil {
 		return nil, fmt.Errorf("decode MET radar forecast catalog: %w", err)
 	}
 	paths := make([]string, 0, len(catalog.Runs))

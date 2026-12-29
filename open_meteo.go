@@ -1,10 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 )
@@ -22,7 +19,7 @@ type OpenMeteoMarineResponse struct {
 	} `json:"hourly"`
 }
 
-func fetchOpenMeteoMarineData(client *http.Client, userAgent string, pos Position) (*OceanForecastData, []byte, error) {
+func (u *upstream) fetchOpenMeteoMarineData(pos Position) (*OceanForecastData, []byte, error) {
 	apiURL, err := url.Parse(openMeteoMarineURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parse API URL: %w", err)
@@ -36,29 +33,9 @@ func fetchOpenMeteoMarineData(client *http.Client, userAgent string, pos Positio
 	query.Set("cell_selection", "sea")
 	apiURL.RawQuery = query.Encode()
 
-	req, err := http.NewRequest(http.MethodGet, apiURL.String(), nil)
+	payload, rawBody, err := fetchJSON[OpenMeteoMarineResponse](u, apiURL.String())
 	if err != nil {
-		return nil, nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read response: %w", err)
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, body, &HTTPStatusError{StatusCode: resp.StatusCode, Status: resp.Status}
-	}
-
-	var payload OpenMeteoMarineResponse
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, body, fmt.Errorf("decode response: %w", err)
+		return nil, rawBody, err
 	}
 
 	data := &OceanForecastData{

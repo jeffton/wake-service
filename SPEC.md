@@ -11,7 +11,7 @@ Read the watchface implementation for reference but do not fix the watchface to 
 
 The wake service will keep the proxys feature to log the location to a file, but only when called from the watch. We will set API keys in the options file where location logging can be enabled or disabled for each key (treat those keys as the watch callers). Add a logLocation query param to /weather to trigger logging when allowed.
 
-Add caching of forecasts. Forecasts should be cached for one hour with the GPS coordinates (four decimals) as key. Make sure a cached entry can be used to return both formats.
+Cache each upstream response by URL (four-decimal coordinates) across both formats. Respect MET's Expires and Locationforecast's minimum intervals, and revalidate using Last-Modified. Share THREDDS metadata across radar cells and serialize OPeNDAP calls. See README.md for service-specific cache rules.
 
 The user agent should be read from the options file; fail if this is not set. Make sure not to check the current user agent into the repo.
 

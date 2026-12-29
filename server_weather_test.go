@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWeatherEndpointsRejectMissingWeatherAndRecover(t *testing.T) {
@@ -33,12 +34,18 @@ func TestWeatherEndpointsRejectMissingWeatherAndRecover(t *testing.T) {
 					if _, err := writeLocation(server.options.LocationPath(), Position{Lat: 59, Lon: 10}, ""); err != nil {
 						t.Fatal(err)
 					}
+					now := time.Date(2026, 12, 29, 11, 0, 0, 0, time.UTC)
+					server.upstream.now = func() time.Time { return now }
 					failed := true
-					server.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					server.upstream.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 						switch req.URL.Path {
 						case "/weatherapi/locationforecast/2.0/complete":
 							if failed {
-								return testHTTPResponse(failure.status, failure.body), nil
+								r := testHTTPResponse(failure.status, failure.body)
+								if failure.status == http.StatusOK {
+									r.Header.Set("Expires", now.Add(4*time.Hour).Format(http.TimeFormat))
+								}
+								return r, nil
 							}
 							return testHTTPResponse(http.StatusOK, `{"properties":{"timeseries":[{"time":"2026-10-12T06:00:00Z","data":{"instant":{"details":{"air_temperature":9,"wind_speed":5}},"next_1_hours":{"summary":{"symbol_code":"fair_day"}}}}]}}`), nil
 						case "/weatherapi/oceanforecast/2.0/complete":
@@ -84,9 +91,16 @@ func TestWeatherEndpointsRejectMissingWeatherAndRecover(t *testing.T) {
 					}
 
 					failed = false
+					if failure.status == http.StatusOK {
+						now = now.Add(4*time.Hour - time.Second)
+						if w := request(); w.Code != http.StatusBadGateway {
+							t.Fatal("unusable 200 must remain an error without refetching before Expires")
+						}
+						now = now.Add(time.Second)
+					}
 					response = request()
 					if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "forecast") || strings.Contains(response.Body.String(), `"error"`) {
-						t.Fatalf("expected immediate recovery without cached failure, got %d %s", response.Code, response.Body.String())
+						t.Fatalf("expected recovery at the first permitted request, got %d %s", response.Code, response.Body.String())
 					}
 				})
 			}

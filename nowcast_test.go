@@ -14,7 +14,7 @@ func TestFetchNowcastDataIgnoresPositionsOutsideCoverage(t *testing.T) {
 		return response, nil
 	})}
 
-	data, rawBody, err := fetchNowcastData(client, "Wake test", Position{Lat: 37.754, Lon: 26.978})
+	data, rawBody, err := newUpstream(client, "Wake test").fetchNowcastData(Position{Lat: 37.754, Lon: 26.978})
 	if err != nil {
 		t.Fatalf("fetch nowcast data: %v", err)
 	}

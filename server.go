@@ -13,25 +13,21 @@ import (
 	"time"
 )
 
-const cacheTTL = 2 * time.Minute
-
 const (
 	formatJSON    = "json"
 	formatCompact = "compact"
 )
 
 type Server struct {
-	options    Options
-	cache      *ForecastCache
-	radar      radarCache
-	httpClient *http.Client
+	options  Options
+	upstream *upstream
+	radar    radarCache
 }
 
 func NewServer(options Options) *Server {
 	return &Server{
-		options:    options,
-		cache:      NewForecastCache(),
-		httpClient: defaultHTTPClient(),
+		options:  options,
+		upstream: newUpstream(&http.Client{Timeout: 20 * time.Second}, options.UserAgent),
 	}
 }
 
@@ -188,19 +184,8 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) weatherResponse(pos Position) ApiResponseJSON {
-	cacheKey := cacheKeyForPosition(pos)
-	if cached, ok := s.cache.Get(cacheKey, cacheTTL); ok {
-		return cached
-	}
-
 	oceanData, weatherData, nowcastData, errors := s.fetchForecasts(pos)
-	response := buildForecastResponse(oceanData, weatherData, nowcastData, pos, errors)
-
-	if response.Error == nil {
-		s.cache.Set(cacheKey, response)
-	}
-
-	return response
+	return buildForecastResponse(oceanData, weatherData, nowcastData, pos, errors)
 }
 
 func (s *Server) writeWeatherResponse(w http.ResponseWriter, format string, response ApiResponseJSON, hours int) {
@@ -237,7 +222,7 @@ func (s *Server) fetchForecasts(pos Position) (*OceanForecastData, *WeatherYrRes
 
 	go func() {
 		defer wg.Done()
-		data, rawBody, err := fetchOceanData(s.httpClient, s.options.UserAgent, pos)
+		data, rawBody, err := s.upstream.fetchOceanData(pos)
 		if err != nil {
 			errMsg := fmt.Sprintf("Error getting ocean data: %v", err)
 			if rawBody != nil {
@@ -254,7 +239,7 @@ func (s *Server) fetchForecasts(pos Position) (*OceanForecastData, *WeatherYrRes
 
 	go func() {
 		defer wg.Done()
-		data, rawBody, err := fetchWeatherData(s.httpClient, s.options.UserAgent, pos)
+		data, rawBody, err := s.upstream.fetchWeatherData(pos)
 		if err != nil {
 			errMsg := fmt.Sprintf("Error getting weather data: %v", err)
 			if rawBody != nil {
@@ -271,7 +256,7 @@ func (s *Server) fetchForecasts(pos Position) (*OceanForecastData, *WeatherYrRes
 
 	go func() {
 		defer wg.Done()
-		data, rawBody, err := fetchNowcastData(s.httpClient, s.options.UserAgent, pos)
+		data, rawBody, err := s.upstream.fetchNowcastData(pos)
 		if err != nil {
 			if rawBody != nil {
 				log.Printf("Nowcast failed: lat=%.4f lon=%.4f error=%v body=%s", pos.Lat, pos.Lon, err, string(rawBody))
@@ -425,10 +410,6 @@ func normalizePosition(pos Position) (Position, error) {
 
 func roundCoordinate(value float64) float64 {
 	return math.Round(value*10000) / 10000
-}
-
-func cacheKeyForPosition(pos Position) string {
-	return fmt.Sprintf("%.4f,%.4f", pos.Lat, pos.Lon)
 }
 
 func parseFormat(r *http.Request) string {

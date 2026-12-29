@@ -37,7 +37,7 @@ func TestSyncCompactCloudLayers(t *testing.T) {
 			hour.Format(time.RFC3339), fields[i%len(fields)])
 	}
 	locationHits := 0
-	server.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	server.upstream.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/weatherapi/locationforecast/2.0/complete" {
 			locationHits++
 			return testHTTPResponse(http.StatusOK, `{"properties":{"timeseries":[`+strings.Join(entries, ",")+`]}}`), nil

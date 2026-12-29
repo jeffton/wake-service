@@ -31,7 +31,7 @@ func TestHourlyPrecipitationCompactContract(t *testing.T) {
 	for i := 0; i < 51; i++ {
 		entries = append(entries, fmt.Sprintf(`{"time":%q,"data":{"instant":{"details":{"wind_speed":7.2,"cloud_area_fraction_high":30,"cloud_area_fraction_medium":20,"cloud_area_fraction_low":10%s}},"next_1_hours":{"summary":{"symbol_code":%q},"details":{%s}}}}`, now.Add(time.Duration(i)*time.Hour).Format(time.RFC3339), gusts[i%len(gusts)], symbols[i%len(symbols)], details[i%len(details)]))
 	}
-	server.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	server.upstream.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "locationforecast") {
 			return testHTTPResponse(200, `{"properties":{"timeseries":[`+strings.Join(entries, ",")+`]}}`), nil
 		}

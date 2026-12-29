@@ -1,12 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
-	"strings"
 	"time"
 )
 
@@ -131,10 +129,13 @@ type WeatherTimeseriesEntry struct {
 	} `json:"data"`
 }
 
-func fetchOceanData(client *http.Client, userAgent string, pos Position) (*OceanForecastData, []byte, error) {
-	apiURL := fmt.Sprintf("%s?lat=%.4f&lon=%.4f", oceanForecastURL, pos.Lat, pos.Lon)
-	yrData, rawBody, err := fetchYrData[OceanYrResponse](client, userAgent, apiURL)
-	if err == nil {
+func (u *upstream) fetchOceanData(pos Position) (*OceanForecastData, []byte, error) {
+	apiURL := forecastURL(oceanForecastURL, pos)
+	yrData, rawBody, err := fetchJSON[OceanYrResponse](u, apiURL)
+	if err != nil {
+		return nil, rawBody, err
+	}
+	if yrData != nil {
 		// MET returns HTTP 200 with this message for inland points inside its model area.
 		if message, ok := yrData.Properties.Meta.Error.(string); ok && message == oceanNoDataError && len(yrData.Properties.Timeseries) == 0 {
 			return nil, nil, nil
@@ -142,14 +143,9 @@ func fetchOceanData(client *http.Client, userAgent string, pos Position) (*Ocean
 		return normalizeYrOceanData(yrData), nil, nil
 	}
 
-	httpErr, ok := err.(*HTTPStatusError)
-	if !ok || httpErr.StatusCode != http.StatusUnprocessableEntity || !strings.EqualFold(httpErr.ErrorClass, "Outsidegeographicarea") {
-		return nil, rawBody, err
-	}
-
-	fallbackData, fallbackBody, fallbackErr := fetchOpenMeteoMarineData(client, userAgent, pos)
+	fallbackData, fallbackBody, fallbackErr := u.fetchOpenMeteoMarineData(pos)
 	if fallbackErr != nil {
-		return nil, fallbackBody, fmt.Errorf("Yr ocean forecast outside coverage (%s); Open-Meteo fallback failed: %w", strings.TrimSpace(string(rawBody)), fallbackErr)
+		return nil, fallbackBody, fmt.Errorf("Yr ocean forecast outside coverage; Open-Meteo fallback failed: %w", fallbackErr)
 	}
 	return fallbackData, nil, nil
 }
@@ -177,48 +173,24 @@ func normalizeYrOceanData(data *OceanYrResponse) *OceanForecastData {
 	return normalized
 }
 
-func fetchWeatherData(client *http.Client, userAgent string, pos Position) (*WeatherYrResponse, []byte, error) {
-	apiURL := fmt.Sprintf("%s?lat=%.4f&lon=%.4f", weatherForecastURL, pos.Lat, pos.Lon)
-	return fetchYrData[WeatherYrResponse](client, userAgent, apiURL)
+func (u *upstream) fetchWeatherData(pos Position) (*WeatherYrResponse, []byte, error) {
+	apiURL := forecastURL(weatherForecastURL, pos)
+	return fetchJSON[WeatherYrResponse](u, apiURL)
 }
 
-func fetchNowcastData(client *http.Client, userAgent string, pos Position) (*NowcastYrResponse, []byte, error) {
-	apiURL := fmt.Sprintf("%s?lat=%.4f&lon=%.4f", nowcastURL, pos.Lat, pos.Lon)
-	data, rawBody, err := fetchYrData[NowcastYrResponse](client, userAgent, apiURL)
-	if err == nil {
-		return data, nil, nil
-	}
-
-	httpErr, ok := err.(*HTTPStatusError)
-	if ok && httpErr.StatusCode == http.StatusUnprocessableEntity && strings.EqualFold(httpErr.ErrorClass, "Outsidegeographicarea") {
-		return nil, nil, nil
-	}
-	return nil, rawBody, err
+func (u *upstream) fetchNowcastData(pos Position) (*NowcastYrResponse, []byte, error) {
+	apiURL := forecastURL(nowcastURL, pos)
+	return fetchJSON[NowcastYrResponse](u, apiURL)
 }
 
-func fetchYrData[T any](client *http.Client, userAgent, apiURL string) (*T, []byte, error) {
-	req, err := http.NewRequest("GET", apiURL, nil)
-	if err != nil {
-		return nil, nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("User-Agent", userAgent)
+func forecastURL(endpoint string, pos Position) string {
+	return fmt.Sprintf("%s?lat=%.4f&lon=%.4f", endpoint, pos.Lat, pos.Lon)
+}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read response: %w", err)
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, body, &HTTPStatusError{
-			StatusCode: resp.StatusCode,
-			Status:     resp.Status,
-			ErrorClass: resp.Header.Get("X-ErrorClass"),
-		}
+func fetchJSON[T any](u *upstream, apiURL string) (*T, []byte, error) {
+	body, err := u.get(context.Background(), apiURL)
+	if err != nil || body == nil {
+		return nil, body, err
 	}
 
 	var payload T
@@ -232,13 +204,8 @@ func fetchYrData[T any](client *http.Client, userAgent, apiURL string) (*T, []by
 type HTTPStatusError struct {
 	StatusCode int
 	Status     string
-	ErrorClass string
 }
 
 func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("unexpected HTTP status: %s", e.Status)
-}
-
-func defaultHTTPClient() *http.Client {
-	return &http.Client{Timeout: 20 * time.Second}
 }

@@ -57,7 +57,7 @@ func TestWeatherPreservesLandForecastWhenMarineDataIsUnavailableOrFails(t *testi
 				DataDir:   t.TempDir(),
 				ApiKeys:   []ApiKey{{Key: "test", Type: apiKeyTypeFull}},
 			})
-			server.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			server.upstream.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				if req.URL.Host != "api.met.no" {
 					t.Fatalf("unexpected marine fallback: %s", req.URL)
 				}

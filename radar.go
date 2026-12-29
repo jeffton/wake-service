@@ -66,7 +66,7 @@ func (s *Server) radarAt(ctx context.Context, pos Position) (radarManifest, erro
 		return cached.manifest, nil
 	}
 
-	data, err := fetchRadar(ctx, s.httpClient, s.options.UserAgent, pos.Lat, pos.Lon)
+	data, err := s.upstream.fetchRadar(ctx, time.Now().UTC(), pos.Lat, pos.Lon)
 	if err != nil {
 		return radarManifest{}, err
 	}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"time"
 )
@@ -33,7 +32,7 @@ func radarMETCropAt(x, y int) radarMETCrop {
 	}
 }
 
-func (met metRadar) load(ctx context.Context, w radarMETWindow, crop radarMETCrop, out [][]float32) error {
+func (met *upstream) load(ctx context.Context, w radarMETWindow, crop radarMETCrop, out [][]float32) error {
 	query := fmt.Sprintf("lwe_precipitation_rate[%d:%d][%d:%d][%d:%d]",
 		w.first, w.first+len(w.times)-1, crop.y0, crop.y1-1, crop.x0, crop.x1-1)
 	payload, err := met.dap(ctx, w.path, query)
@@ -96,37 +95,10 @@ func (c radarMETCrop) frame(src []byte) []float32 {
 	return out
 }
 
-func (met metRadar) get(ctx context.Context, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, radarMETBaseURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", met.userAgent)
-
-	resp, err := met.client.Do(req)
+func (met *upstream) dap(ctx context.Context, path, constraint string) ([]byte, error) {
+	body, err := met.get(ctx, radarMETBaseURL+"dodsC/"+path+".dods?"+url.QueryEscape(constraint))
 	if err != nil {
 		return nil, fmt.Errorf("MET radar %s: %w", path, err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("MET radar %s: %w", path, &HTTPStatusError{
-			StatusCode: resp.StatusCode,
-			Status:     resp.Status,
-		})
-	}
-	return resp, nil
-}
-
-func (met metRadar) dap(ctx context.Context, path, constraint string) ([]byte, error) {
-	resp, err := met.get(ctx, "dodsC/"+path+".dods?"+url.QueryEscape(constraint))
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read MET radar %s: %w", path, err)
 	}
 	_, data, ok := bytes.Cut(body, []byte("\nData:\n"))
 	if !ok {
