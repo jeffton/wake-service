@@ -91,16 +91,17 @@ func TestCompactHeavyRainNowcast(t *testing.T) {
 		e.Data.Instant.Details.WindSpeedOfGust = &gust
 		e.Data.Next1Hours.Details.PrecipitationAmount = &amount
 		n.Properties.Timeseries = append(n.Properties.Timeseries, e)
-		applyNowcast(forecasts, map[int64]bool{now.Unix(): true}, n, now)
-		rows := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}}, 0, now).Forecast
+		current := applyNowcast(forecasts, map[int64]bool{now.Unix(): true}, n, now)
+		compact := buildCompactResponse(ApiResponseJSON{Forecast: []Forecast{*f}, Nowcast: current}, 0, now)
+		rows := compact.Forecast
 		if len(rows[0]) != 14 {
 			t.Fatalf("%s got %d fields want 14", tc.symbol, len(rows[0]))
 		}
 		if got := rows[0][7]; got != tc.want {
 			t.Errorf("%s got %v want %s", tc.symbol, got, tc.want)
 		}
-		if got := rows[0][12]; got != amount {
-			t.Errorf("%s amount got %v want %v", tc.symbol, got, amount)
+		if rows[0][12] != nil || compact.Nowcast == nil || *compact.Nowcast.PrecipitationAmount1Hour != amount {
+			t.Errorf("%s: expected rain amount only in nowcast, got %v, %v", tc.symbol, rows[0], compact.Nowcast)
 		}
 		if got := rows[0][13]; got != gust {
 			t.Errorf("%s gust got %v want %v", tc.symbol, got, gust)

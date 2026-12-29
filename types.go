@@ -35,7 +35,14 @@ type CloudCover struct {
 	High   *float64 `json:"high,omitempty"`
 }
 
+type Nowcast struct {
+	Time                     int64    `json:"time"`
+	PrecipitationRate        *float64 `json:"precipitationRate,omitempty"`
+	PrecipitationAmount1Hour *float64 `json:"precipitationAmount1hour,omitempty"`
+}
+
 type ApiResponseJSON struct {
+	Nowcast               *Nowcast      `json:"nowcast,omitempty"`
 	Meta                  *ResponseMeta `json:"meta,omitempty"`
 	RequestPosition       Coordinates   `json:"requestPosition"`
 	ForecastPosition      *Coordinates  `json:"forecastPosition,omitempty"`
@@ -67,6 +74,7 @@ type ForecastUnits struct {
 }
 
 type ApiResponseCompact struct {
+	Nowcast               *Nowcast     `json:"nowcast,omitempty"`
 	RequestPosition       Coordinates  `json:"requestPosition"`
 	ForecastPosition      *Coordinates `json:"forecastPosition,omitempty"`
 	OceanForecastPosition *Coordinates `json:"oceanForecastPosition,omitempty"`

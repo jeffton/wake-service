@@ -64,7 +64,7 @@ func buildForecastResponse(oceanData *OceanForecastData, weatherData *WeatherYrR
 	forecasts := make(map[int64]*Forecast)
 	addOceanForecast(&response, forecasts, oceanData)
 	weatherTimes := addWeatherForecast(&response, forecasts, weatherData)
-	applyNowcast(forecasts, weatherTimes, nowcastData, requestTime)
+	response.Nowcast = applyNowcast(forecasts, weatherTimes, nowcastData, requestTime)
 
 	if len(weatherTimes) == 0 {
 		if response.Error == nil {
@@ -142,13 +142,6 @@ func addWeatherDetails(forecast *Forecast, entry WeatherTimeseriesEntry) {
 	}
 
 	forecast.Precipitation12Hours = entry.Data.Next12Hours.Details.ProbabilityOfPrecipitation
-	if forecast.Precipitation12Hours == nil {
-		probability := 0.0
-		if symbolImpliesPrecipitation(entry.Data.Next12Hours.Summary.SymbolCode) {
-			probability = 100.0
-		}
-		forecast.Precipitation12Hours = &probability
-	}
 }
 
 func sortedWeatherForecasts(forecasts map[int64]*Forecast, weatherTimes map[int64]bool) []Forecast {
@@ -163,29 +156,26 @@ func sortedWeatherForecasts(forecasts map[int64]*Forecast, weatherTimes map[int6
 	return forecastSlice
 }
 
-func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, data *NowcastYrResponse, now time.Time) {
+func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, data *NowcastYrResponse, now time.Time) *Nowcast {
 	if data == nil || data.Properties.Meta.RadarCoverage != "ok" || len(data.Properties.Timeseries) == 0 {
-		return
+		return nil
 	}
 
 	currentHour := now.Truncate(time.Hour).Unix()
 	if !weatherTimes[currentHour] {
-		return
+		return nil
 	}
 
 	entry := data.Properties.Timeseries[0]
 	entryTime, err := time.Parse(time.RFC3339, entry.Time)
 	if err != nil {
 		log.Printf("Skipping nowcast due to invalid time format: %v", err)
-		return
+		return nil
 	}
 	if delta := entryTime.Sub(now); delta < -10*time.Minute || delta > 10*time.Minute {
-		return
+		return nil
 	}
 
-	// Nowcast rounds its first point to a five-minute boundary, which can fall
-	// just inside the next hour. It still represents current conditions, so apply
-	// it to Locationforecast's current hourly entry.
 	forecast := forecasts[currentHour]
 	details := entry.Data.Instant.Details
 	if details.AirTemperature != nil {
@@ -203,34 +193,23 @@ func applyNowcast(forecasts map[int64]*Forecast, weatherTimes map[int64]bool, da
 	if details.UltravioletIndexClearSky != nil {
 		forecast.UvIndex = details.UltravioletIndexClearSky
 	}
-	if entry.Data.Next1Hours.Details.PrecipitationAmount != nil {
-		forecast.PrecipitationAmount1Hour = entry.Data.Next1Hours.Details.PrecipitationAmount
-	}
-	if nowcastIndicatesPrecipitation(entry) {
-		certainty := 100.0
-		forecast.Precipitation12Hours = &certainty
-
-		condition := mapNowcastSymbolToCondition(entry.Data.Next1Hours.Summary.SymbolCode)
-		if condition != "" {
+	symbol := entry.Data.Next1Hours.Summary.SymbolCode
+	if symbolImpliesPrecipitation(symbol) || (forecast.Condition != nil && symbolImpliesPrecipitation(*forecast.Condition)) {
+		if condition := mapSymbolToCondition(symbol, WeatherTimeseriesEntry{}); condition != "" {
 			forecast.Condition = &condition
-			forecast.HeavyRain = condition == "rain" && strings.Contains(strings.ToLower(entry.Data.Next1Hours.Summary.SymbolCode), "heavy")
+			forecast.HeavyRain = condition == "rain" && strings.Contains(strings.ToLower(symbol), "heavy")
 		}
 	}
-}
 
-func nowcastIndicatesPrecipitation(entry NowcastTimeseriesEntry) bool {
-	if rate := entry.Data.Instant.Details.PrecipitationRate; rate != nil && *rate > 0 {
-		return true
+	amount := entry.Data.Next1Hours.Details.PrecipitationAmount
+	if amount == nil && details.PrecipitationRate == nil {
+		return nil
 	}
-	if amount := entry.Data.Next1Hours.Details.PrecipitationAmount; amount != nil && *amount > 0 {
-		return true
+	return &Nowcast{
+		Time:                     entryTime.Unix(),
+		PrecipitationRate:        details.PrecipitationRate,
+		PrecipitationAmount1Hour: amount,
 	}
-	return symbolImpliesPrecipitation(entry.Data.Next1Hours.Summary.SymbolCode)
-}
-
-func mapNowcastSymbolToCondition(symbolCode string) string {
-	entry := WeatherTimeseriesEntry{}
-	return mapSymbolToCondition(symbolCode, entry)
 }
 
 func buildCompactResponse(response ApiResponseJSON, hours int, now time.Time) ApiResponseCompact {
@@ -239,6 +218,7 @@ func buildCompactResponse(response ApiResponseJSON, hours int, now time.Time) Ap
 		ForecastPosition:      response.ForecastPosition,
 		OceanForecastPosition: response.OceanForecastPosition,
 		RequestTime:           response.RequestTime,
+		Nowcast:               response.Nowcast,
 		Error:                 response.Error,
 	}
 
